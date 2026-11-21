@@ -15,6 +15,17 @@ from .session import Session
 from .util import setup_logging
 
 
+class TrackProvidedAction(ap.Action):
+    """
+    Record an argument value and an <arg>_provided boolean flag to determine whether
+    the option was explicitly given on the command line instead of a default.
+    """
+
+    def __call__(self, parses, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, f"{self.dest}_provided", True)
+
+
 class SubCommand:
     """
     Represent a subcommand in the command line tool.
@@ -144,6 +155,7 @@ class CommandLineTool:
             "--config",
             type=Path,
             help="User environment configuration file. Defaults to ~/.config/cheri-benchplot.json",
+            action=TrackProvidedAction,
             default=Path("~/.config/cheri-benchplot.json").expanduser(),
         )
 
@@ -228,7 +240,8 @@ class CommandLineTool:
             args.verbose = True
         self.logger = setup_logging(args.verbose, args.logfile, args.debug)
         self.logger.debug("Loading user config %s", args.config)
-        if not args.config.exists():
+        has_user_conf_path = getattr(args, "config_provided", False)
+        if has_user_conf_path and not args.config.exists():
             self.logger.error("Missing user configuration file %s", args.config)
             self.parser.print_help()
             exit(1)
