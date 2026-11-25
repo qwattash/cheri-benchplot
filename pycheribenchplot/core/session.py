@@ -105,12 +105,21 @@ class Session:
         return False
 
     @classmethod
-    def from_path(cls, user_config: BenchplotUserConfig, path: Path) -> Self | None:
+    def from_path(
+        cls,
+        user_config: BenchplotUserConfig,
+        path: Path,
+        *,
+        ensure_dirs: bool = True,
+    ) -> Self | None:
         """
         Load a session from the given path.
 
         :param mgr: The parent pipeline manager
         :param path: The session directory path
+        :param ensure_dirs: When False, load the session state without creating
+        the standard session directories. This keeps loading non-mutating for
+        callers that validate before mutating the session.
         :return: The corresponding :class:`Session`
         """
         benchplot_logger.debug("Scanning %s for valid session", path)
@@ -120,7 +129,9 @@ class Session:
             return None
 
         config = SessionRunConfig.load_json(path / SESSION_RUN_FILE)
-        session = Session(user_config, config, session_path=path)
+        session = Session(
+            user_config, config, session_path=path, ensure_dirs=ensure_dirs
+        )
 
         benchplot_logger.debug("Resolved session %s => %s", path, session)
         return session
@@ -130,7 +141,16 @@ class Session:
         user_config: BenchplotUserConfig,
         config: SessionRunConfig,
         session_path: Path = None,
+        ensure_dirs: bool = True,
     ):
+        """
+        :param user_config: The local user configuration
+        :param config: The session run configuration
+        :param session_path: The session root path, defaults under the user config
+        :param ensure_dirs: When False, do not create the standard session
+        directories as part of construction. Configuration loading, template
+        resolution and parameterization matrix construction always happen.
+        """
         super().__init__()
         # Pre-initialization logger
         self.logger = new_logger("session-init")
@@ -146,7 +166,8 @@ class Session:
             session_root_path = session_path
         #: Session root path, where all the session data will be stored
         self.session_root_path = session_root_path.expanduser().absolute()
-        self._ensure_dir_tree()
+        if ensure_dirs:
+            self._ensure_dir_tree()
         #: A dataframe that organises the set of benchmarks to run or analyse.
         self.parameterization_matrix = self._resolve_parameterization_matrix(
             self.config

@@ -1,4 +1,5 @@
 import json
+import shutil
 import tarfile
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from pycheribenchplot.core.config import (
     AssetImportAction,
     BenchplotUserConfig,
     DeployManifest,
+    SessionRunConfig,
 )
 from pycheribenchplot.core.session import Session, SESSION_RUN_FILE
 from .util.deploy import make_deploy_session
@@ -1092,3 +1094,87 @@ def test_push_images_artefact_resolution(tmp_path, benchplot_user_config, mocker
     artefacts["img-two"].unlink()
     with pytest.raises(RuntimeError, match="has not been assembled yet"):
         session.push_images("fakehost:", images=["img-two"])
+
+
+# ==============================================================================
+# Test Session Loading Directory Initialization
+# ==============================================================================
+
+#: Standard session directories created by the mutating loading path.
+STANDARD_SESSION_DIRS = (".metadata", "run", "assets", "plots")
+
+
+def _build_persisted_session(session_path: Path) -> Session:
+    """Create a session directory holding a persisted ``session-run.json``."""
+    session_path.mkdir(parents=True, exist_ok=True)
+    session = TaskFactory(session_path).build()
+    session.write_config()
+    return session
+
+
+def _remove_standard_dirs(session_path: Path) -> None:
+    """Delete the standard session directories and assert they are gone."""
+    for name in STANDARD_SESSION_DIRS:
+        shutil.rmtree(session_path / name)
+        assert not (session_path / name).exists()
+
+
+def test_from_path_non_mutating_load_skips_directory_creation(
+    tmp_path, benchplot_user_config
+):
+    """
+    Loading with ``ensure_dirs=False`` resolves configuration, templates and the
+    parameterization matrix without recreating the standard directories, so
+    validation can run before any session mutation.
+    """
+    session_path = tmp_path / "test-session"
+    _build_persisted_session(session_path)
+    _remove_standard_dirs(session_path)
+
+    loaded = Session.from_path(benchplot_user_config, session_path, ensure_dirs=False)
+
+    assert loaded is not None
+    assert loaded.name == "test-session"
+    assert loaded.session_root_path == session_path.absolute()
+    assert loaded.parameterization_matrix.height == 1
+    for name in STANDARD_SESSION_DIRS:
+        assert not (session_path / name).exists()
+
+
+def test_from_path_default_load_creates_standard_directories(
+    tmp_path, benchplot_user_config
+):
+    """
+    Loading through the default path still creates the standard session
+    directories.
+    """
+    session_path = tmp_path / "test-session"
+    _build_persisted_session(session_path)
+    _remove_standard_dirs(session_path)
+
+    loaded = Session.from_path(benchplot_user_config, session_path)
+
+    assert loaded is not None
+    for name in STANDARD_SESSION_DIRS:
+        assert (session_path / name).is_dir()
+
+
+def test_session_constructor_non_mutating_load_skips_directory_creation(
+    tmp_path, benchplot_user_config
+):
+    """
+    The ``Session`` constructor exposes the same ``ensure_dirs=False`` opt-in as
+    :meth:`Session.from_path`.
+    """
+    session_path = tmp_path / "test-session"
+    _build_persisted_session(session_path)
+    _remove_standard_dirs(session_path)
+
+    config = SessionRunConfig.load_json(session_path / SESSION_RUN_FILE)
+    session = Session(
+        benchplot_user_config, config, session_path=session_path, ensure_dirs=False
+    )
+
+    assert session.parameterization_matrix.height == 1
+    for name in STANDARD_SESSION_DIRS:
+        assert not (session_path / name).exists()
