@@ -122,10 +122,17 @@ class SessionSubCommand(SubCommand):
             "clean", help="Clean session data and plots."
         )
         self._register_session_arg(sub_clean)
-        sub_clean.add_argument(
+        clean_mode = sub_clean.add_mutually_exclusive_group()
+        clean_mode.add_argument(
             "--deploy",
             action="store_true",
             help="Also remove the deployment build/cache tree and manifest.",
+        )
+        clean_mode.add_argument(
+            "--generated",
+            action="store_true",
+            help="Only remove generated scripts and dist/staging artefacts, "
+            "keeping run data, deployment sources and builds.",
         )
 
         sub_analyse = session_subparsers.add_parser(
@@ -275,7 +282,10 @@ class SessionSubCommand(SubCommand):
     def handle_clean(self, user_config, args):
         # XXX add safety net question?
         session = self._get_session(user_config, args)
-        session.clean_all(clean_deploy=args.deploy)
+        if args.generated:
+            session.clean_generated()
+        else:
+            session.clean_all(clean_deploy=args.deploy)
 
     def handle_analyse(self, user_config, args):
         session = self._get_session(user_config, args)

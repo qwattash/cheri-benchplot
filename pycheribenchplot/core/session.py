@@ -790,6 +790,39 @@ class Session:
             shutil.rmtree(plot_root)
         self._ensure_dir_tree()
 
+    def clean_generated(self):
+        """
+        Remove generated scripts and distribution/staging artefacts.
+
+        This removes exactly the generated top-level ``run/`` scripts
+        (``run-target-*.sh``, ``auto-run.sh``, ``rc-autorun.sh`` and
+        ``rc.local``) and every per-benchmark ``runner-script.sh`` discovered
+        from the run directory layout, including directories that are no longer
+        represented by the current descriptors. It also removes
+        ``deploy/dist/`` and ``deploy/extra-files/``.
+
+        Raw run data, plots, assets, metadata, the session manifest, fetch
+        sources/downloads, build directories and ``cheribuild.json`` are left
+        untouched. Missing paths are ignored, so the operation is idempotent.
+        """
+        data_root = self.get_data_root_path()
+        top_level_scripts = [
+            data_root / "auto-run.sh",
+            data_root / "rc-autorun.sh",
+            data_root / "rc.local",
+        ]
+        top_level_scripts.extend(data_root.glob("run-target-*.sh"))
+        for script in top_level_scripts:
+            script.unlink(missing_ok=True)
+
+        for script in data_root.glob(f"*/{self.workload_run_script}"):
+            script.unlink(missing_ok=True)
+
+        deploy_root = self.get_deploy_root_path()
+        for generated_dir in (deploy_root / "dist", deploy_root / "extra-files"):
+            if generated_dir.is_dir():
+                shutil.rmtree(generated_dir)
+
     def _render_script(self, template: str, dst: Path, context: dict[str, Any]) -> None:
         ctx = TemplateContextBase(self.logger)
         ctx.set_template(template)
