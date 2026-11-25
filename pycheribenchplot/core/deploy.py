@@ -964,24 +964,14 @@ class SessionDeployment:
         self.context.ensure_dirs()
         if not skip_fetch:
             self.fetcher.fetch_all(manifest)
-            self._persist_session_config()
+            self.session.write_config()
         if not skip_build:
             self.builder.build(manifest)
-            self._persist_session_config()
+            self.session.write_config()
         if not skip_dist:
             self.assembler.assemble(manifest, dist_targets)
-            self._persist_session_config()
+            self.session.write_config()
         return manifest
-
-    def _persist_session_config(self) -> None:
-        session_run_path = self.session.session_root_path / SESSION_RUN_FILE
-        tmp_path = session_run_path.with_suffix(".tmp")
-        try:
-            tmp_path.write_text(self.session.config.emit_json() + "\n")
-            tmp_path.replace(session_run_path)
-        except Exception:
-            tmp_path.unlink(missing_ok=True)
-            raise
 
     def _has_deployment_actions(
         self, deploy_cfg: DeployConfig | DeployManifest | None

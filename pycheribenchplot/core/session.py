@@ -264,6 +264,19 @@ class Session:
         self.get_asset_root_path().mkdir(exist_ok=True)
         self.get_plot_root_path().mkdir(exist_ok=True)
 
+    def write_config(self) -> None:
+        """
+        Atomically replace ``session-run.json`` with the current in-memory config.
+        """
+        session_run_path = self.session_root_path / SESSION_RUN_FILE
+        tmp_path = session_run_path.with_suffix(".tmp")
+        try:
+            tmp_path.write_text(self.config.emit_json() + "\n")
+            tmp_path.replace(session_run_path)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
     @property
     def name(self):
         return self.config.name

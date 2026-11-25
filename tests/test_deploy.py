@@ -27,7 +27,7 @@ from pycheribenchplot.core.deploy import (
     SessionDeployment,
 )
 from pycheribenchplot.core.error import ConfigurationError
-from pycheribenchplot.core.session import SESSION_RUN_FILE
+from pycheribenchplot.core.session import SESSION_RUN_FILE, Session
 from .util.deploy import FakeGit, make_deploy_session
 from .util.session import benchplot_user_config
 
@@ -95,8 +95,9 @@ def test_deploy_dispatch_calls_phase_objects(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
 ):
     """
-    Verify deploy() routes work to the phase sub-objects and honours
-    skip_fetch / skip_build / skip_dist / dist_targets.
+    Verify deploy() routes work to the phase sub-objects, honours
+    skip_fetch / skip_build / skip_dist / dist_targets, and persists the
+    session config after each completed phase.
     """
     session = make_deploy_session(
         benchplot_user_config,
@@ -126,6 +127,7 @@ def test_deploy_dispatch_calls_phase_objects(
     fetcher_cls = mocker.patch("pycheribenchplot.core.deploy.DeploySourceFetcher")
     builder_cls = mocker.patch("pycheribenchplot.core.deploy.DeployBuilder")
     assembler_cls = mocker.patch("pycheribenchplot.core.deploy.DeployDistAssembler")
+    write_config = mocker.patch.object(Session, "write_config")
 
     deployer = SessionDeployment(session)
     manifest = session.config.deploy
@@ -135,13 +137,16 @@ def test_deploy_dispatch_calls_phase_objects(
     fetcher_cls.return_value.fetch_all.assert_called_once_with(manifest)
     builder_cls.return_value.build.assert_not_called()
     assembler_cls.return_value.assemble.assert_called_once_with(manifest, ["dist-b"])
+    assert write_config.call_count == 2
 
     fetcher_cls.return_value.fetch_all.reset_mock()
     assembler_cls.return_value.assemble.reset_mock()
+    write_config.reset_mock()
     deployer.deploy(skip_fetch=True, skip_dist=True)
     fetcher_cls.return_value.fetch_all.assert_not_called()
     builder_cls.return_value.build.assert_called_once_with(manifest)
     assembler_cls.return_value.assemble.assert_not_called()
+    write_config.assert_called_once_with()
 
 
 def test_deploy_converts_plain_deploy_config(
