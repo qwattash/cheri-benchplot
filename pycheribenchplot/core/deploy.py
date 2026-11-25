@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
@@ -214,7 +215,9 @@ def _assemble_bsd_rootfs_archive(
     if target_path.is_absolute():
         rootfs_dir = target_path
     else:
-        cfg_path = context.ensure_cheribuild_config(manifest)
+        cfg_path = context.write_cheribuild_config(
+            context.cheribuild_config_path, manifest
+        )
         rootfs_dir = Path(
             context.query_cheribuild_option(f"{target}/install-directory", cfg_path)
         )
@@ -306,8 +309,33 @@ class DeploymentContext:
             return default
         return self.resolve_confined_path(self.deploy_root, dest, "Fetch destination")
 
-    def resolve_cheribuild_bin(self) -> Path:
-        deploy_cfg = self.session.config.deploy
+    def resolve_git_destination(self, key: str, target_cfg: FetchTargetConfig) -> Path:
+        """
+        Concrete clone destination of an ordinary git fetch target.
+        """
+        return self.resolve_dest_path(target_cfg.dest, self.src_root / key)
+
+    def resolve_archive_destination(
+        self, key: str, target_cfg: FetchTargetConfig
+    ) -> Path:
+        """
+        Concrete downloaded-file destination of an archive fetch target.
+
+        Mirrors the fetch behavior: an explicit destination that is not an
+        existing directory names the downloaded file itself, while the default
+        destination or an existing directory receives the inferred filename.
+        """
+        filename = _filename_from_url(target_cfg.url, fallback=key)
+        resolved_dest = self.resolve_dest_path(target_cfg.dest, self.downloads_dir)
+        if resolved_dest == self.downloads_dir or resolved_dest.is_dir():
+            return resolved_dest / filename
+        return resolved_dest
+
+    def resolve_cheribuild_bin(self, manifest: DeployManifest | None = None) -> Path:
+        """
+        Locate the cheribuild executable, defaulting to the session deployment.
+        """
+        deploy_cfg = self.session.config.deploy if manifest is None else manifest
         if deploy_cfg is not None and "cheribuild" in deploy_cfg.fetch:
             cb_fetch = deploy_cfg.fetch["cheribuild"]
             cb_dir = self.resolve_dest_path(cb_fetch.dest, self.src_root / "cheribuild")
@@ -317,8 +345,8 @@ class DeploymentContext:
         )
         return cb_base / "cheribuild.py"
 
-    def require_cheribuild_bin(self) -> Path:
-        cb_bin = self.resolve_cheribuild_bin()
+    def require_cheribuild_bin(self, manifest: DeployManifest | None = None) -> Path:
+        cb_bin = self.resolve_cheribuild_bin(manifest)
         if not cb_bin.is_file():
             raise RuntimeError(f"cheribuild executable not found at {cb_bin}")
         return cb_bin
@@ -342,14 +370,27 @@ class DeploymentContext:
             return base
         return _deep_merge_dict(base, dict(manifest.cheribuild.config))
 
-    def ensure_cheribuild_config(self, manifest: DeployManifest) -> Path:
-        cfg_data = json.dumps(self.build_cheribuild_json(manifest), indent=4) + "\n"
-        self.cheribuild_config_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cheribuild_config_path.write_text(cfg_data)
-        return self.cheribuild_config_path
+    def write_cheribuild_config(self, cfg_path: Path, manifest: DeployManifest) -> Path:
+        """
+        Write the cheribuild configuration for ``manifest`` to an explicit path.
 
-    def query_cheribuild_option(self, option_key: str, cfg_path: Path) -> str:
-        cb_bin = self.require_cheribuild_bin()
+        Callers pass :attr:`cheribuild_config_path` to update the session
+        configuration, or a path outside the session to stage a read-only query
+        configuration without disturbing the session ``cheribuild.json``.
+        """
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        with cfg_path.open("w") as cfg_file:
+            json.dump(self.build_cheribuild_json(manifest), cfg_file, indent=4)
+            cfg_file.write("\n")
+        return cfg_path
+
+    def query_cheribuild_option(
+        self,
+        option_key: str,
+        cfg_path: Path,
+        manifest: DeployManifest | None = None,
+    ) -> str:
+        cb_bin = self.require_cheribuild_bin(manifest)
         cmd = [
             sys.executable,
             cb_bin,
@@ -369,6 +410,135 @@ class DeploymentContext:
                 f"cheribuild returned empty output for option '{option_key}'"
             )
         return lines[-1]
+
+    def _resolve_manifest_fetch_destinations(
+        self,
+        manifest: DeployManifest,
+        cfg_path: Path,
+        *,
+        skip_unresolved: bool = False,
+    ) -> dict[str, Path]:
+        """
+        Resolve the concrete destination of every fetch entry in ``manifest``.
+
+        Ordinary git and archive targets resolve from their own configuration. A
+        ``cheribuild://`` target is resolved through a cheribuild query against a
+        configuration staged at ``cfg_path`` outside the session. With
+        ``skip_unresolved``, an entry whose destination cannot be resolved is
+        omitted instead of raising, so it is retained rather than deleted.
+        """
+        destinations: dict[str, Path] = {}
+        cb_cfg_path: Path | None = None
+        for key, target_cfg in manifest.fetch.items():
+            try:
+                if target_cfg.url.startswith("cheribuild://"):
+                    if cb_cfg_path is None:
+                        cb_cfg_path = self.write_cheribuild_config(cfg_path, manifest)
+                    cb_target = target_cfg.url.removeprefix("cheribuild://").strip()
+                    opt_key = f"{cb_target}/source-directory"
+                    destination = Path(
+                        self.query_cheribuild_option(opt_key, cb_cfg_path, manifest)
+                    )
+                elif target_cfg.archive or target_cfg.digest is not None:
+                    destination = self.resolve_archive_destination(key, target_cfg)
+                else:
+                    destination = self.resolve_git_destination(key, target_cfg)
+            except ConfigurationError:
+                # Invalid explicit destinations are configuration errors and
+                # must not be swallowed as unresolved query failures.
+                raise
+            except RuntimeError as ex:
+                if not skip_unresolved:
+                    raise
+                self.logger.warning(
+                    "Cannot resolve fetch destination for '%s' (%s); retaining it",
+                    key,
+                    ex,
+                )
+                continue
+            destinations[key] = destination
+        return destinations
+
+    def resolve_orphan_sources(
+        self,
+        old_manifest: DeployManifest | None,
+        new_manifest: DeployManifest | None,
+    ) -> list[Path]:
+        """
+        Resolve the concrete fetch destinations orphaned by replacing
+        ``old_manifest`` with ``new_manifest``.
+
+        An old destination is orphaned when the new manifest no longer produces
+        it, compared by resolved path rather than by fetch key so that a retained
+        key whose destination changed is handled too. Old destinations that
+        overlap a retained new destination are protected, where overlap means
+        equal, enclosing, or nested inside that destination. Only destinations
+        that are strict descendants of the deployment root can be orphaned, so a
+        queried source outside the deployment tree (or the deployment root
+        itself) is retained rather than handed to recursive deletion. Nothing
+        beneath the session is created or modified: each manifest's cheribuild
+        configuration is rebuilt into a temporary file outside the session rather
+        than trusting the on-disk ``cheribuild.json``, and the temporary files are
+        removed before returning.
+
+        A ``None`` old manifest has nothing to clean. A ``None`` new manifest
+        clears the whole deployment tree, so no per-fetch cleanup is planned. A
+        new destination that cannot be resolved suppresses all orphan deletions;
+        an unresolvable old destination is simply retained.
+        """
+        if old_manifest is None or new_manifest is None:
+            return []
+
+        with tempfile.TemporaryDirectory(prefix="benchplot-fetch-cleanup-") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            try:
+                new_destinations = self._resolve_manifest_fetch_destinations(
+                    new_manifest, tmp_root / "new-cheribuild.json"
+                )
+            except ConfigurationError:
+                raise
+            except RuntimeError as ex:
+                self.logger.warning(
+                    "Cannot resolve new fetch destinations (%s); planning no cleanup",
+                    ex,
+                )
+                return []
+            old_destinations = self._resolve_manifest_fetch_destinations(
+                old_manifest,
+                tmp_root / "old-cheribuild.json",
+                skip_unresolved=True,
+            )
+
+        deploy_root = self.deploy_root.resolve()
+        retained = [path.resolve() for path in new_destinations.values()]
+        orphaned: list[Path] = []
+        seen: set[Path] = set()
+        for key, path in old_destinations.items():
+            resolved = path.resolve()
+            # Only a strict descendant of the deployment root is safe to remove;
+            # a queried source outside the deployment tree, or the deployment
+            # root itself, must be retained.
+            if resolved == deploy_root or not resolved.is_relative_to(deploy_root):
+                self.logger.warning(
+                    "Retaining fetch destination for '%s' outside the deployment "
+                    "root: %s",
+                    key,
+                    resolved,
+                )
+                continue
+            # An old destination that overlaps a retained new destination must not
+            # be deleted: this covers an old path equal to, enclosing, or nested
+            # inside that retained destination.
+            if any(
+                resolved.is_relative_to(new_path) or new_path.is_relative_to(resolved)
+                for new_path in retained
+            ):
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            orphaned.append(resolved)
+        return orphaned
 
     def run_cheribuild(self, cfg_path: Path, args: list[str | Path]) -> None:
         cb_bin = self.require_cheribuild_bin()
@@ -457,7 +627,9 @@ class DeploySourceFetcher:
             for key, cfg in fetch_entries.items()
         )
         if has_cheribuild:
-            self.context.ensure_cheribuild_config(manifest)
+            self.context.write_cheribuild_config(
+                self.context.cheribuild_config_path, manifest
+            )
 
         for key, target_cfg in fetch_entries.items():
             if key != "cheribuild":
@@ -480,7 +652,9 @@ class DeploySourceFetcher:
         self, key: str, target_cfg: FetchTargetConfig, manifest: DeployManifest
     ) -> None:
         cb_target = target_cfg.url.removeprefix("cheribuild://").strip()
-        cfg_path = self.context.ensure_cheribuild_config(manifest)
+        cfg_path = self.context.write_cheribuild_config(
+            self.context.cheribuild_config_path, manifest
+        )
         opt_key = f"{cb_target}/source-directory"
         src_dir = Path(self.context.query_cheribuild_option(opt_key, cfg_path))
 
@@ -508,14 +682,7 @@ class DeploySourceFetcher:
         )
 
     def _fetch_archive(self, key: str, target_cfg: FetchTargetConfig) -> None:
-        filename = _filename_from_url(target_cfg.url, fallback=key)
-        resolved_dest = self.context.resolve_dest_path(
-            target_cfg.dest, self.context.downloads_dir
-        )
-        if resolved_dest == self.context.downloads_dir or resolved_dest.is_dir():
-            dest_file = resolved_dest / filename
-        else:
-            dest_file = resolved_dest
+        dest_file = self.context.resolve_archive_destination(key, target_cfg)
 
         algo, expected_hex = _parse_digest_spec(target_cfg.digest)
         if not self.force and dest_file.is_file():
@@ -558,9 +725,7 @@ class DeploySourceFetcher:
         target_cfg.digest = f"{algo}:{actual_hex}"
 
     def _fetch_git_repo(self, key: str, target_cfg: FetchTargetConfig) -> None:
-        repo_dir = self.context.resolve_dest_path(
-            target_cfg.dest, self.context.src_root / key
-        )
+        repo_dir = self.context.resolve_git_destination(key, target_cfg)
         cached = self._check_cached_git_revision(key, target_cfg.revision, repo_dir)
         if cached is not None:
             target_cfg.revision = cached
@@ -684,7 +849,9 @@ class DeployBuilder:
 
         cb_cfg = manifest.cheribuild
         if cb_cfg is not None and cb_cfg.targets:
-            cfg_path = self.context.ensure_cheribuild_config(manifest)
+            cfg_path = self.context.write_cheribuild_config(
+                self.context.cheribuild_config_path, manifest
+            )
             self.context.run_cheribuild(
                 cfg_path, ["--force", "--skip-update", *cb_cfg.targets]
             )
@@ -900,7 +1067,9 @@ class DeployDistAssembler:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         strategy = dist_cfg.strategy
         if strategy.handler == DistHandler.CHERIBUILD:
-            cfg_path = self.context.ensure_cheribuild_config(manifest)
+            cfg_path = self.context.write_cheribuild_config(
+                self.context.cheribuild_config_path, manifest
+            )
             cb_target = strategy.target
             args: list[str | Path] = [
                 "--force",

@@ -412,6 +412,70 @@ def test_fetch_archive_digest_mismatch_removes_part(
     assert not (downloads / "corrupt.tar.gz.part").exists()
 
 
+def test_fetch_archive_explicit_file_destination(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    An archive with an explicit destination that is not an existing directory
+    is saved to exactly that path, ignoring the URL filename.
+    """
+    payload = b"explicit-file-destination"
+    digest = f"sha256:{hashlib.sha256(payload).hexdigest()}"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-archive-file-dest",
+        deploy={
+            "fetch": {
+                "blob": {
+                    "url": "https://example.com/remote-name.bin",
+                    "digest": digest,
+                    "dest": "downloads/custom.bin",
+                }
+            }
+        },
+    )
+    mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(payload))
+
+    SessionDeployment(session).deploy()
+
+    downloads = session.get_deploy_root_path() / "downloads"
+    assert (downloads / "custom.bin").read_bytes() == payload
+    assert not (downloads / "remote-name.bin").exists()
+
+
+def test_fetch_archive_explicit_directory_destination(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    An archive with an explicit existing directory destination is saved under
+    the inferred URL filename inside that directory.
+    """
+    payload = b"explicit-directory-destination"
+    digest = f"sha256:{hashlib.sha256(payload).hexdigest()}"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-archive-dir-dest",
+        deploy={
+            "fetch": {
+                "blob": {
+                    "url": "https://example.com/remote-name.bin",
+                    "digest": digest,
+                    "dest": "downloads/pkg",
+                }
+            }
+        },
+    )
+    pkg = session.get_deploy_root_path() / "downloads" / "pkg"
+    pkg.mkdir(parents=True)
+    mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(payload))
+
+    SessionDeployment(session).deploy()
+
+    assert (pkg / "remote-name.bin").read_bytes() == payload
+
+
 def test_fetch_dest_path_traversal_rejected(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
@@ -649,7 +713,9 @@ def test_cheribuild_json_written(
     )
     deployer = SessionDeployment(session)
     deployer.context.ensure_dirs()
-    cfg_path = deployer.context.ensure_cheribuild_config(session.config.deploy)
+    cfg_path = deployer.context.write_cheribuild_config(
+        deployer.context.cheribuild_config_path, session.config.deploy
+    )
 
     data = json.loads(cfg_path.read_text())
     assert data["source-root"] == str(deployer.context.src_root)

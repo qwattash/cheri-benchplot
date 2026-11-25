@@ -4,15 +4,23 @@ Tests for the shared generated-output cleanup introduced for `session update`:
 mode.
 """
 
+import json
 import uuid
+from pathlib import Path
 
 import pytest
 
 from pycheribenchplot.benchplot_cli import SessionSubCommand
+from pycheribenchplot.core.config import DeployConfig, DeployManifest
+from pycheribenchplot.core.deploy import DeploymentContext, DeploySourceFetcher
+from pycheribenchplot.core.error import ConfigurationError
 from pycheribenchplot.core.session import SESSION_RUN_FILE, Session
 from .util.cli import make_subcommand, parse_args
 from .util.deploy import make_deploy_session
 from .util.session import benchplot_user_config  # noqa: F401 (fixture)
+
+SHA1 = "a" * 40
+ZERO_DIGEST = "sha256:" + "0" * 64
 
 
 @pytest.fixture
@@ -212,3 +220,521 @@ def test_clean_plain_handler_calls_clean_all(
 
     session.clean_all.assert_called_once_with(clean_deploy=False)
     session.clean_generated.assert_not_called()
+
+
+# ==============================================================================
+# Deployment fetch cleanup
+# ==============================================================================
+
+
+def _manifest(deploy: dict) -> DeployManifest:
+    """
+    Build a resolved deploy manifest from a raw deploy configuration mapping.
+    """
+    return DeployManifest.from_deploy_config(DeployConfig.schema().load(deploy))
+
+
+def _orphan_source_context(user_config, tmp_path, name) -> DeploymentContext:
+    return DeploymentContext.from_session(_make_session(user_config, tmp_path, name))
+
+
+def test_resolve_orphan_sources_removes_dropped_git_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    A git fetch entry absent from the new manifest leaves its default
+    ``deploy/src/<key>`` destination orphaned.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-git-dropped"
+    )
+    old = _manifest(
+        {"fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}}
+    )
+    new = _manifest({})
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == [(context.src_root / "repo").resolve()]
+
+
+def test_resolve_orphan_sources_removes_changed_git_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    A retained fetch key whose destination changes orphans the old path and
+    retains the new one.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-git-changed"
+    )
+    old = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/old-repo",
+                }
+            }
+        }
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/new-repo",
+                }
+            }
+        }
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == [(context.deploy_root / "src" / "old-repo").resolve()]
+
+
+def test_resolve_orphan_sources_retains_unchanged_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    An unchanged fetch destination is retained even when the fetch key is
+    redefined identically.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-git-retained"
+    )
+    manifest = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/repo",
+                }
+            }
+        }
+    )
+
+    orphaned = context.resolve_orphan_sources(manifest, manifest)
+
+    assert orphaned == []
+
+
+def test_resolve_orphan_sources_default_archive_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    An archive fetch entry without an explicit destination resolves to
+    ``deploy/downloads/<url filename>``.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-archive-default"
+    )
+    old = _manifest(
+        {
+            "fetch": {
+                "weights": {
+                    "url": "https://example.com/weights.bin",
+                    "digest": ZERO_DIGEST,
+                }
+            }
+        }
+    )
+    new = _manifest({})
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == [(context.downloads_dir / "weights.bin").resolve()]
+
+
+def test_resolve_orphan_sources_explicit_archive_file_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    An archive with an explicit destination that is not an existing directory
+    names the downloaded file, matching the fetcher.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-archive-file"
+    )
+    old = _manifest(
+        {
+            "fetch": {
+                "blob": {
+                    "url": "https://example.com/remote-name.bin",
+                    "digest": ZERO_DIGEST,
+                    "dest": "downloads/custom.bin",
+                }
+            }
+        }
+    )
+    new = _manifest({})
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == [(context.deploy_root / "downloads" / "custom.bin").resolve()]
+
+
+def test_resolve_orphan_sources_explicit_archive_directory_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    An archive with an explicit existing directory destination receives the
+    inferred download filename inside it, matching the fetcher.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-archive-dir"
+    )
+    (context.deploy_root / "downloads" / "pkg").mkdir(parents=True)
+    old = _manifest(
+        {
+            "fetch": {
+                "blob": {
+                    "url": "https://example.com/remote-name.bin",
+                    "digest": ZERO_DIGEST,
+                    "dest": "downloads/pkg",
+                }
+            }
+        }
+    )
+    new = _manifest({})
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == [
+        (context.deploy_root / "downloads" / "pkg" / "remote-name.bin").resolve()
+    ]
+
+
+def test_resolve_orphan_sources_protects_ancestor_of_retained_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    An old destination that encloses a retained new destination is protected
+    even though the fetch key and destination both changed.
+    """
+    context = _orphan_source_context(benchplot_user_config, tmp_path, "s-plan-ancestor")
+    old = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/custom",
+                }
+            }
+        }
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/custom/nested",
+                }
+            }
+        }
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == []
+
+
+def test_resolve_orphan_sources_protects_descendant_of_retained_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    An old destination nested inside a retained new destination is protected so
+    an update cannot delete content within a retained source root.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-descendant"
+    )
+    old = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/custom/nested",
+                }
+            }
+        }
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "src/custom",
+                }
+            }
+        }
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == []
+
+
+def test_resolve_orphan_sources_retains_source_outside_deployment_root(
+    tmp_path, benchplot_user_config, mocker
+):
+    """
+    A cheribuild query that resolves a source outside the deployment tree, or
+    to the deployment root itself, is conservatively retained instead of being
+    handed to recursive deletion.
+    """
+    context = _orphan_source_context(benchplot_user_config, tmp_path, "s-plan-external")
+    old = _manifest(
+        {
+            "fetch": {
+                "llvm": {
+                    "url": "cheribuild://morello-llvm-native",
+                    "revision": SHA1,
+                },
+                "cheribsd": {
+                    "url": "cheribuild://cheribsd-aarch64",
+                    "revision": SHA1,
+                },
+            }
+        }
+    )
+    new = _manifest({})
+    external = tmp_path / "external-cheribuild-src"
+
+    def fake_query(option_key, cfg_path, manifest=None):
+        if option_key.startswith("morello-llvm-native"):
+            return str(external)
+        return str(context.deploy_root)
+
+    mocker.patch.object(
+        DeploymentContext, "query_cheribuild_option", side_effect=fake_query
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == []
+
+
+def test_resolve_orphan_sources_null_manifests(tmp_path, benchplot_user_config):
+    """
+    A null old manifest has nothing to clean and a null new manifest clears
+    the whole deployment tree, so both plan no per-fetch deletion.
+    """
+    context = _orphan_source_context(benchplot_user_config, tmp_path, "s-plan-null")
+    manifest = _manifest(
+        {"fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}}
+    )
+
+    assert context.resolve_orphan_sources(None, manifest) == []
+    assert context.resolve_orphan_sources(manifest, None) == []
+
+
+def test_resolve_orphan_sources_queries_old_and_new_cheribuild_configs(
+    tmp_path, benchplot_user_config, mocker
+):
+    """
+    A ``cheribuild://`` destination is resolved through a cheribuild query
+    against a configuration rebuilt from its own manifest, staged outside the
+    session, and the temporary configuration is cleaned up afterwards.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-cheribuild"
+    )
+    old = _manifest(
+        {
+            "fetch": {
+                "llvm": {
+                    "url": "cheribuild://morello-llvm-native",
+                    "revision": SHA1,
+                    "dest": "src/old-llvm",
+                }
+            }
+        }
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "llvm": {
+                    "url": "cheribuild://morello-llvm-native",
+                    "revision": SHA1,
+                    "dest": "src/new-llvm",
+                }
+            }
+        }
+    )
+    session_root = context.session.session_root_path.resolve()
+    queried: list[tuple[DeployManifest, Path, dict]] = []
+
+    def fake_query(option_key, cfg_path, manifest=None):
+        assert option_key == "morello-llvm-native/source-directory"
+        cfg_path = Path(cfg_path)
+        assert not cfg_path.is_relative_to(session_root)
+        queried.append((manifest, cfg_path, json.loads(cfg_path.read_text())))
+        return str(context.src_root / f"{manifest.fetch['llvm'].dest.name}-src")
+
+    mocker.patch.object(
+        DeploymentContext, "query_cheribuild_option", side_effect=fake_query
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    # The new manifest is queried first, then the old one, each with a
+    # configuration rebuilt from its own manifest.
+    assert [manifest is new for manifest, _, _ in queried] == [True, False]
+    assert queried[0][2]["morello-llvm-native"]["source-directory"] == str(
+        (context.deploy_root / "src" / "new-llvm").resolve()
+    )
+    assert queried[1][2]["morello-llvm-native"]["source-directory"] == str(
+        (context.deploy_root / "src" / "old-llvm").resolve()
+    )
+    assert orphaned == [(context.src_root / "old-llvm-src").resolve()]
+    for _, cfg_path, _ in queried:
+        assert not cfg_path.exists()
+
+
+def test_resolve_orphan_sources_unresolved_old_source_is_retained(
+    tmp_path, benchplot_user_config, mocker
+):
+    """
+    An old source that cannot be resolved is not a deletion candidate, while
+    other resolvable old destinations are still orphaned.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-old-unresolved"
+    )
+    old = _manifest(
+        {
+            "fetch": {
+                "repo": {"url": "https://example.com/repo.git", "revision": SHA1},
+                "llvm": {
+                    "url": "cheribuild://morello-llvm-native",
+                    "revision": SHA1,
+                },
+            }
+        }
+    )
+    new = _manifest({})
+    query = mocker.patch.object(
+        DeploymentContext,
+        "query_cheribuild_option",
+        side_effect=RuntimeError("cheribuild query failed"),
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    query.assert_called_once()
+    assert orphaned == [(context.src_root / "repo").resolve()]
+
+
+def test_resolve_orphan_sources_unresolved_new_source_suppresses_cleanup(
+    tmp_path, benchplot_user_config, mocker
+):
+    """
+    A new source that cannot be resolved conservatively suppresses all orphan
+    deletions rather than risking removal of retained data.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-new-unresolved"
+    )
+    old = _manifest(
+        {"fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}}
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "llvm": {
+                    "url": "cheribuild://morello-llvm-native",
+                    "revision": SHA1,
+                    "dest": "src/llvm",
+                }
+            }
+        }
+    )
+    mocker.patch.object(
+        DeploymentContext,
+        "query_cheribuild_option",
+        side_effect=RuntimeError("cheribuild query failed"),
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == []
+
+
+def test_resolve_orphan_sources_invalid_destination_raises(
+    tmp_path, benchplot_user_config
+):
+    """
+    An explicitly configured destination that escapes the deployment tree is
+    still a normal configuration error, not a suppressed query failure.
+    """
+    context = _orphan_source_context(benchplot_user_config, tmp_path, "s-plan-escape")
+    old = _manifest(
+        {"fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}}
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": SHA1,
+                    "dest": "../escaped",
+                }
+            }
+        }
+    )
+
+    with pytest.raises(ConfigurationError, match="escapes directory"):
+        context.resolve_orphan_sources(old, new)
+
+
+def test_resolve_orphan_sources_does_not_touch_session(
+    tmp_path, benchplot_user_config, mocker
+):
+    """
+    Planning resolves destinations without creating the deployment tree,
+    rewriting the manifest, or invoking any fetch/build entry point.
+    """
+    session = _make_session(benchplot_user_config, tmp_path, "s-plan-readonly")
+    context = DeploymentContext.from_session(session)
+    old = _manifest(
+        {
+            "fetch": {
+                "repo": {"url": "https://example.com/repo.git", "revision": SHA1},
+                "weights": {
+                    "url": "https://example.com/weights.bin",
+                    "digest": ZERO_DIGEST,
+                },
+            }
+        }
+    )
+    new = _manifest({})
+    manifest_path = session.session_root_path / SESSION_RUN_FILE
+    manifest_before = manifest_path.read_bytes()
+    tree_before = sorted(
+        path.relative_to(session.session_root_path)
+        for path in session.session_root_path.rglob("*")
+    )
+    fetch_all = mocker.patch.object(DeploySourceFetcher, "fetch_all")
+    run_cheribuild = mocker.patch.object(DeploymentContext, "run_cheribuild")
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned
+    assert not session.get_deploy_root_path().exists()
+    assert manifest_path.read_bytes() == manifest_before
+    tree_after = sorted(
+        path.relative_to(session.session_root_path)
+        for path in session.session_root_path.rglob("*")
+    )
+    assert tree_after == tree_before
+    fetch_all.assert_not_called()
+    run_cheribuild.assert_not_called()
