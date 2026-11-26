@@ -50,6 +50,24 @@ class SessionSubCommand(SubCommand):
             help="Force re-create the session if it already exists. Use with caution.",
         )
 
+        sub_update = session_subparsers.add_parser(
+            "update",
+            help="Update an existing session from a complete pipeline configuration.",
+        )
+        self._register_session_arg(sub_update)
+        sub_update.add_argument(
+            "pipeline_config",
+            type=Path,
+            help="Path to the new pipeline configuration file.",
+        )
+        sub_update.add_argument(
+            "-f",
+            "--force",
+            action="store_true",
+            help="Discard benchmark data for removed parameterizations and truncate "
+            "iteration counts. Does not relax configuration validation.",
+        )
+
         sub_gen = session_subparsers.add_parser("generate", help="Generate run scripts")
         self._register_session_arg(sub_gen)
 
@@ -214,6 +232,15 @@ class SessionSubCommand(SubCommand):
         else:
             self.logger.error("Session %s already exists", args.target)
             raise FileExistsError(f"Session {args.target} already exists")
+
+    def handle_update(self, user_config, args):
+        """
+        Hook to handle the update subcommand.
+        """
+        session = self._get_session(user_config, args, ensure_dirs=False)
+        config = self._parse_config(args.pipeline_config, PipelineConfig)
+        session.update(config, force=args.force)
+        self.logger.info("Updated session %s", args.target)
 
     def handle_generate(self, user_config, args):
         """

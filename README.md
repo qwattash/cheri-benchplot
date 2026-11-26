@@ -154,6 +154,66 @@ When using `--by-key`, the merge operation validates that:
 If validation fails, the merge operation will report detailed error messages indicating
 which constraints were violated.
 
+### Updating Sessions
+
+`benchplot-cli session update` replaces the deployment and benchmark configuration of an
+existing session in place, keeping the run data of matched benchmarks and the session
+identity (UUID and name).
+
+```
+benchplot-cli session update <session-path> <pipeline-config> [-f|--force]
+
+Options:
+  -f, --force    Discard benchmark data for removed parameterizations and truncate
+                 iteration counts. Does not relax configuration validation.
+```
+
+`<pipeline-config>` is a complete pipeline configuration file, in the same format used by
+`session create`. The deployment and benchmark sections are always replaced together.
+
+#### Kept and regenerated state
+
+- Kept: run data of matched benchmarks, plots, assets, metadata, deployment sources and
+  downloads that the new configuration still produces, and existing build and SDK
+  directories.
+- Removed: generated run scripts (top-level autorun scripts and every per-benchmark
+  `runner-script.sh`), `deploy/dist/`, `deploy/extra-files/`, fetch destinations the new
+  configuration no longer produces, and the entire `deploy/` tree if the new pipeline has
+  no `deploy` section.
+- Regenerated: `deploy/cheribuild.json`.
+
+Removed scripts and distribution artefacts are rebuilt by the follow-up commands:
+
+```
+benchplot-cli session generate <session-path>
+benchplot-cli session deploy <session-path>
+```
+
+#### Matching rules
+
+- Existing benchmarks are matched to the new configuration by parameterization key.
+  Matched rows keep their UUID and run data; new rows get fresh UUIDs.
+- Renaming the benchmark or removing a parameterization axis is always rejected, with or
+  without `-f`.
+- Adding a parameterization axis matches existing rows to the first value the new
+  configuration generates for that axis. For example, updating a `{target, arch}` matrix
+  with `variant=["base", "fast"]` places the existing data at `variant="base"` and adds
+  the `fast` rows as new parameterizations. This default may not always be the intended
+  placement of the old data.
+- Without `-f`, updates that would drop existing benchmarks or reduce an iteration count
+  are rejected. With `-f`, the dropped benchmark data is deleted and excess iteration
+  directories are removed.
+
+#### Interruptions
+
+A rejected update leaves the session untouched. An update interrupted while modifying the
+session is completed by re-running the same `session update` command; the update is safe to
+retry and converges to the same state. Do not use `session deploy` to complete an
+interrupted update.
+
+Retained run data, plots and assets may have been produced by older generator or
+deployment configurations and may be incompatible with new runs.
+
 ### Pipeline Configuration
 
 The pipeline configuration is the user-facing description of the desired

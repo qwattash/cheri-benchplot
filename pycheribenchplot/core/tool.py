@@ -73,13 +73,18 @@ class SubCommand:
         user_config: BenchplotUserConfig,
         args: ap.Namespace,
         missing_ok: bool = False,
+        ensure_dirs: bool = True,
     ):
         """
         Helper to produce a session from argument parser information.
 
         Note that this assumes that the session path is stored in `args.target`.
+
+        :param ensure_dirs: When False, load the session without creating the
+        standard session directories. Commands that validate before mutating
+        the session use this to keep loading non-mutating.
         """
-        session = Session.from_path(user_config, args.target)
+        session = Session.from_path(user_config, args.target, ensure_dirs=ensure_dirs)
         if not session and not missing_ok:
             self.logger.error("Session %s does not exist", args.target)
             raise FileNotFoundError(f"Session not found at {args.target}")

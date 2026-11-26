@@ -9,6 +9,7 @@ import json
 import shutil
 import uuid
 from pathlib import Path
+from unittest.mock import sentinel
 
 import pytest
 
@@ -227,6 +228,96 @@ def test_clean_plain_handler_calls_clean_all(
 
     session.clean_all.assert_called_once_with(clean_deploy=False)
     session.clean_generated.assert_not_called()
+
+
+# ==============================================================================
+# `session update` CLI wiring
+# ==============================================================================
+
+
+def test_update_parses_positionals_and_force_flag(session_cmd):
+    """
+    ``session update <session> <pipeline>`` parses both positionals and leaves
+    ``--force`` off by default; ``-f`` enables it.
+    """
+    args = parse_args(session_cmd, ["update", "target-session", "pipeline.json"])
+    assert args.target == Path("target-session")
+    assert args.pipeline_config == Path("pipeline.json")
+    assert args.force is False
+
+    args = parse_args(session_cmd, ["update", "-f", "target-session", "pipeline.json"])
+    assert args.force is True
+
+
+def test_update_handler_loads_non_mutating_and_calls_update(
+    session_cmd, mocker, benchplot_user_config
+):
+    """
+    ``session update`` loads the session without directory side-effects, parses
+    the pipeline configuration and applies the update with the parsed force flag.
+    """
+    session = mocker.Mock()
+    get_session = mocker.patch.object(
+        SessionSubCommand, "_get_session", return_value=session
+    )
+    parse_config = mocker.patch.object(
+        SessionSubCommand, "_parse_config", return_value=sentinel.pipeline
+    )
+
+    args = parse_args(session_cmd, ["update", "target-session", "pipeline.json"])
+    session_cmd.handle(benchplot_user_config, args)
+
+    get_session.assert_called_once_with(benchplot_user_config, args, ensure_dirs=False)
+    parse_config.assert_called_once_with(Path("pipeline.json"), PipelineConfig)
+    session.update.assert_called_once_with(sentinel.pipeline, force=False)
+
+
+def test_update_handler_forwards_force(session_cmd, mocker, benchplot_user_config):
+    """
+    ``session update -f`` forwards ``force=True`` to the backend update.
+    """
+    session = mocker.Mock()
+    mocker.patch.object(SessionSubCommand, "_get_session", return_value=session)
+    mocker.patch.object(
+        SessionSubCommand, "_parse_config", return_value=sentinel.pipeline
+    )
+
+    args = parse_args(session_cmd, ["update", "-f", "target-session", "pipeline.json"])
+    session_cmd.handle(benchplot_user_config, args)
+
+    session.update.assert_called_once_with(sentinel.pipeline, force=True)
+
+
+def test_update_handler_missing_session_propagates(
+    session_cmd, mocker, benchplot_user_config
+):
+    """
+    A missing session path propagates the loader's ``FileNotFoundError`` before
+    any configuration parsing or mutation.
+    """
+    mocker.patch.object(Session, "from_path", return_value=None)
+
+    args = parse_args(session_cmd, ["update", "missing-session", "pipeline.json"])
+    with pytest.raises(FileNotFoundError, match="Session not found"):
+        session_cmd.handle(benchplot_user_config, args)
+
+
+def test_get_session_default_loads_with_directory_creation(
+    session_cmd, mocker, benchplot_user_config
+):
+    """
+    The ``_get_session`` default keeps the existing directory-creating load for
+    every command that does not opt out.
+    """
+    from_path = mocker.patch.object(Session, "from_path", return_value=sentinel.session)
+
+    args = parse_args(session_cmd, ["generate", "target-session"])
+    session = session_cmd._get_session(benchplot_user_config, args)
+
+    assert session is sentinel.session
+    from_path.assert_called_once_with(
+        benchplot_user_config, Path("target-session"), ensure_dirs=True
+    )
 
 
 # ==============================================================================
