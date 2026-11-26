@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tarfile
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Type
 
@@ -17,6 +18,7 @@ from .config import (
     AssembledDistTargetConfig,
     AssetConfig,
     AssetImportAction,
+    BenchmarkRunConfig,
     BenchplotUserConfig,
     ConfigContext,
     PipelineConfig,
@@ -46,6 +48,60 @@ def _bundle_archive_filter(tarinfo: tarfile.TarInfo) -> tarfile.TarInfo | None:
     if relpath and relpath[0] == "deploy":
         return None
     return tarinfo
+
+
+@dataclass(frozen=True)
+class _MatrixAlignment:
+    """
+    Classification of two parameterization matrices matched on their join axes.
+
+    Rows are grouped into the keys present in both matrices (``common_keys``),
+    the keys only present in the extended-left matrix (``left_only_keys``) and
+    the keys only present in the reference-right matrix (``right_only_keys``).
+    Axes that only exist on one side are reported separately so callers can turn
+    them into their own validation errors.
+    """
+
+    left_only_axes: list[str]
+    right_only_axes: list[str]
+    extended_left: pl.DataFrame
+    left_duplicates: pl.DataFrame
+    right_duplicates: pl.DataFrame
+    common_keys: set[tuple]
+    left_only_keys: set[tuple]
+    right_only_keys: set[tuple]
+
+
+def _format_parameterization_rows(keys: pl.DataFrame, axes: list[str]) -> str:
+    """
+    Render parameterization key rows for an error or log message.
+
+    Rows are rendered as ``[(axis=value, ...), ...]`` in the order of ``axes``.
+    """
+    rows = []
+    for row in keys.iter_rows(named=True):
+        values = ", ".join(f"{axis}={row[axis]}" for axis in axes)
+        rows.append(f"({values})")
+    return "[" + ", ".join(rows) + "]"
+
+
+def _resolve_new_axis_base_values(
+    target: SessionRunConfig, new_axes: list[str]
+) -> dict[str, Any]:
+    """
+    First target-observed value for each newly added parameterization axis.
+
+    Target benchmark configurations are in generation order, so the first configuration
+    that carries an axis (the first non-skipped combination) determines the base value.
+    that existing rows are extended with.
+    """
+    base_values: dict[str, Any] = {}
+    for axis in new_axes:
+        for conf in target.configurations:
+            if axis in conf.parameters:
+                base_values[axis] = conf.parameters[axis]
+                break
+    return base_values
 
 
 class Session:
@@ -562,6 +618,98 @@ class Session:
                 self.merge_by_uuid(src_session.get_data_root_path())
         self.logger.info("Merged sessions run data")
 
+    def _align_session_matrix(
+        self,
+        left: pl.DataFrame,
+        right: pl.DataFrame,
+        join_axes: list[str],
+        fill: dict[str, Any],
+    ) -> _MatrixAlignment:
+        """
+        Align two parameterization matrices by matching rows on ``join_axes``.
+
+        The ``fill`` mapping specifies new axes with a corresponding literal
+        base value.
+        The ``left`` matrix is extended with ``fill`` so that it carries the
+        axes required by the reference ``right`` matrix.
+        The aligned rows are then classified into three key sets:
+        - the keys shared by both matrices
+        - the keys only present on the extended left
+        - the keys only present on the right
+        The callers use these to determine the legality of the alignment result.
+
+        The classification is best-effort when ``fill`` does not cover every
+        join axis: it is computed over the axes the two matrices then share.
+        This keeps the alignment total so callers can report an insufficient
+        fill with their own policy message, and they never rely on the classification
+        in that case.
+
+        :param left: Matrix to extend, the merge source or the existing session.
+        :param right: Reference matrix, the merge destination or the candidate.
+        :param join_axes: Ordered parameterization axes matching the rows.
+        :param fill: Literal axis values applied to every row of ``left``.
+        :return: The axis differences and key classification of the two matrices.
+        """
+        left_only_axes = [axis for axis in left.columns if axis not in right.columns]
+        right_only_axes = [axis for axis in right.columns if axis not in left.columns]
+        self.logger.debug(
+            "Align session matrices: join axes=%s, left-only axes=%s, "
+            "right-only axes=%s",
+            join_axes,
+            left_only_axes,
+            right_only_axes,
+        )
+
+        missing_join_axes = [axis for axis in join_axes if axis not in right.columns]
+        if missing_join_axes:
+            raise ValueError(
+                f"Join axes missing from reference matrix: {missing_join_axes}"
+            )
+
+        extended_left = left.with_columns(
+            **{axis: pl.lit(value) for axis, value in fill.items()}
+        )
+        shared_axes = [axis for axis in join_axes if axis in extended_left.columns]
+        left_keys = extended_left.select(shared_axes)
+        right_keys = right.select(shared_axes)
+
+        left_duplicates = left_keys.filter(left_keys.is_duplicated()).unique()
+        right_duplicates = right_keys.filter(right_keys.is_duplicated()).unique()
+        left_only_keys = {
+            tuple(row)
+            for row in left_keys.join(
+                right_keys, on=shared_axes, how="anti"
+            ).iter_rows()
+        }
+        right_only_keys = {
+            tuple(row)
+            for row in right_keys.join(
+                left_keys, on=shared_axes, how="anti"
+            ).iter_rows()
+        }
+        common_keys = {tuple(row) for row in left_keys.iter_rows()} - left_only_keys
+
+        self.logger.debug(
+            "Matrix classification: %d shared axes, %d shared keys, %d left-only "
+            "keys, %d right-only keys, %d left duplicates, %d right duplicates",
+            len(shared_axes),
+            len(common_keys),
+            len(left_only_keys),
+            len(right_only_keys),
+            len(left_duplicates),
+            len(right_duplicates),
+        )
+        return _MatrixAlignment(
+            left_only_axes=left_only_axes,
+            right_only_axes=right_only_axes,
+            extended_left=extended_left,
+            left_duplicates=left_duplicates,
+            right_duplicates=right_duplicates,
+            common_keys=common_keys,
+            left_only_keys=left_only_keys,
+            right_only_keys=right_only_keys,
+        )
+
     def merge_by_key(
         self, src: Self, ext_params: dict[str, str], allow_override: bool = False
     ):
@@ -604,70 +752,55 @@ class Session:
             if not allow_override:
                 self.logger.error("Parameter override not allowed")
                 raise ValueError("Invalid merge parameter extension")
-        if not src_axes.issubset(curr_axes):
-            extra = src_axes.difference(curr_axes)
+
+        join_axes = self.parameter_keys
+        alignment = self._align_session_matrix(
+            src_matrix, self.parameterization_matrix, join_axes, ext_params
+        )
+
+        if alignment.left_only_axes:
             self.logger.error(
-                "Source parameterization is not a subset of the current parameter set, found extra axes: %s",
-                ", ".join(extra),
+                "Source parameterization is not a subset of the current parameter "
+                "set, found extra axes: %s",
+                ", ".join(alignment.left_only_axes),
             )
             raise ValueError("Invalid merge source")
 
-        ext_src_axes = src_axes.union(ext_params.keys())
-        if not ext_src_axes == curr_axes:
-            missing = curr_axes.difference(ext_src_axes)
-            self.logger.error("Missing extended parameter axes: %s", ", ".join(missing))
+        excess_axes = set(ext_params).difference(curr_axes)
+        uncovered_axes = set(alignment.right_only_axes).difference(ext_params)
+        if excess_axes or uncovered_axes:
+            self.logger.error(
+                "Missing extended parameter axes: %s",
+                ", ".join(sorted(uncovered_axes)),
+            )
             raise ValueError("Invalid merge extended parameters")
 
-        # Prepare for validation and merge
-        join_axes = list(curr_axes - set(RESERVED_PARAMETER_NAMES))
-
-        # Apply ext_params to source matrix
-        extended_src_matrix = src_matrix.with_columns(
-            **{k: pl.lit(v) for k, v in ext_params.items()}
-        )
-
-        # Check for duplicate source contexts after extension
-        src_rows = extended_src_matrix.select(join_axes)
-        unique_rows = src_rows.unique()
-
-        if len(src_rows) != len(unique_rows):
-            # Find and report duplicates
-            duplicate_mask = src_rows.is_duplicated()
-            duplicate_rows = src_rows.filter(duplicate_mask).unique()
-
-            dup_combos = []
-            for row in duplicate_rows.iter_rows(named=True):
-                combo = ", ".join(f"{k}={v}" for k, v in row.items())
-                dup_combos.append(f"({combo})")
-
+        if not alignment.left_duplicates.is_empty():
             self.logger.warning(
                 "Duplicate source contexts detected: %s. "
                 "Later data will overwrite earlier data.",
-                "; ".join(dup_combos),
+                _format_parameterization_rows(alignment.left_duplicates, join_axes),
             )
 
         # Validate source parameter combinations exist in destination
-        dst_rows = self.parameterization_matrix.select(join_axes).unique()
-
-        missing_rows = src_rows.unique().join(dst_rows, on=join_axes, how="anti")
-
-        if len(missing_rows) > 0:
-            missing_combos = []
-            for row in missing_rows.iter_rows(named=True):
-                combo = ", ".join(f"{k}={v}" for k, v in row.items())
-                missing_combos.append(f"({combo})")
-
+        if alignment.left_only_keys:
+            missing_combos = "; ".join(
+                "("
+                + ", ".join(f"{axis}={value}" for axis, value in zip(join_axes, key))
+                + ")"
+                for key in sorted(alignment.left_only_keys, key=str)
+            )
             self.logger.error(
                 "Source parameter combinations not found in destination: %s",
-                "; ".join(missing_combos),
+                missing_combos,
             )
             raise ValueError("Invalid merge source values")
 
         # Perform join on parameterization matrix
         join_matrix = self.parameterization_matrix.join(
-            extended_src_matrix, join_axes, suffix="_src"
+            alignment.extended_left, join_axes, suffix="_src"
         )
-        assert len(join_matrix) == len(extended_src_matrix)
+        assert len(join_matrix) == len(alignment.extended_left)
         for row in join_matrix.iter_rows(named=True):
             row["descriptor"].merge_data(row["descriptor_src"])
 
@@ -710,6 +843,132 @@ class Session:
             dirs_exist_ok=True,
             copy_function=_handle_file_merge,
         )
+
+    def update(
+        self, config: PipelineConfig, *, force: bool = False
+    ) -> list[BenchmarkRunConfig]:
+        """
+        Resolve a whole-session update from a complete pipeline configuration.
+
+        The update target session configuration is resolved exactly like a newly
+        created session.
+        Existing benchmark rows are matched to updated rows with keys sorted
+        according to the new parameterization axes ordering. Matched rows carry
+        their existing UUID, new rows keep fresh UUIDs, dropped rows are returned
+        so the caller can discard their data.
+
+        On success the resolved updated configuration replaces the session's
+        in-memory configuration.
+
+        :param config: The complete update target pipeline configuration.
+        :param force: Allow discarding orphaned rows and truncating iteration counts.
+        :raises ValueError: If the update cannot be applied to the session.
+        :return: The existing benchmark configurations absent from the update.
+        """
+        update_config = SessionRunConfig.generate(self.user_config, config)
+        update_config = self._resolve_config_template(update_config)
+        update_matrix = self._resolve_parameterization_matrix(update_config)
+
+        assert len(update_matrix) > 0, "new parameterization is empty"
+        assert len(self.config.configurations), "empty session"
+
+        # XXX may want to relax this by handling the renaming, skip for now.
+        new_name = update_config.configurations[0].name
+        for old in self.config.configurations:
+            if old.name != new_name:
+                self.logger.error(
+                    "benchmark name changed from '%s' to '%s'; "
+                    "renames are not supported",
+                    old.name,
+                    new_name,
+                )
+                raise ValueError("renames are not supported")
+
+        update_axes = [
+            axis
+            for axis in update_matrix.columns
+            if axis not in RESERVED_PARAMETER_NAMES
+        ]
+        curr_axes = self.parameter_keys
+
+        # Existing rows map to the first candidate-observed value of each added axis.
+        added_axes = [axis for axis in update_axes if axis not in curr_axes]
+        base_values = _resolve_new_axis_base_values(update_config, added_axes)
+
+        alignment = self._align_session_matrix(
+            self.parameterization_matrix, update_matrix, update_axes, base_values
+        )
+
+        if alignment.left_only_axes:
+            self.logger.error(
+                "parameter axes '%s' removed; cannot unambiguously map existing data",
+                alignment.left_only_axes,
+            )
+            raise ValueError("Parameter axes removed")
+
+        # Reject duplicate keys before matching so no many-to-many mapping occurs.
+        for side, duplicates in (
+            ("existing", alignment.left_duplicates),
+            ("target", alignment.right_duplicates),
+        ):
+            if not duplicates.is_empty():
+                self.logger.error(
+                    "parameterization keys must be unique; duplicate %s rows: %s",
+                    side,
+                    _format_parameterization_rows(duplicates, update_axes),
+                )
+                raise ValueError("Duplicate parameterization keys")
+
+        # Map existing benchmark instances to the new keys
+        curr_by_key = {}
+        for conf in self.config.configurations:
+            params = {**conf.parameters, **base_values}
+            key = tuple(params[axis] for axis in update_axes)
+            curr_by_key[key] = conf
+        # Determine orphaned benchmark instances in new configuration
+        orphaned = []
+        for conf in self.config.configurations:
+            params = {**conf.parameters, **base_values}
+            key = tuple(params[axis] for axis in update_axes)
+            if key in alignment.left_only_keys:
+                orphaned.append(conf)
+
+        matched: list[tuple[BenchmarkRunConfig, BenchmarkRunConfig]] = []
+        for conf in update_config.configurations:
+            key = tuple(conf.parameters[axis] for axis in update_axes)
+            if key in alignment.common_keys:
+                curr_conf = curr_by_key[key]
+                conf.uuid = curr_conf.uuid
+                matched.append((curr_conf, conf))
+
+        if orphaned and not force:
+            self.logger.error(
+                "new parameterization would discard existing benchmarks; "
+                "use --force to discard data"
+            )
+            raise ValueError("Orphaned parameterization entries")
+
+        for curr_conf, new_conf in matched:
+            if new_conf.iterations < curr_conf.iterations and not force:
+                self.logger.error(
+                    "iteration count decreased for %s: %s -> %s; use --force to truncate",
+                    curr_conf.name,
+                    curr_conf.iterations,
+                    new_conf.iterations,
+                )
+                raise ValueError("Iteration count decreased")
+
+        # Apply the resolved candidate to the in-memory session configuration.
+        self.config.deploy = update_config.deploy
+        self.config.configurations = update_config.configurations
+        self.config.concurrent_workers = update_config.concurrent_workers
+        self.config.abort_on_failure = update_config.abort_on_failure
+        self.config.remote_session_path = update_config.remote_session_path
+        self.parameterization_matrix = self._resolve_parameterization_matrix(
+            self.config
+        )
+
+        return orphaned
 
     def get_metadata_root_path(self) -> Path:
         """

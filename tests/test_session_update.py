@@ -11,7 +11,12 @@ from pathlib import Path
 import pytest
 
 from pycheribenchplot.benchplot_cli import SessionSubCommand
-from pycheribenchplot.core.config import DeployConfig, DeployManifest
+from pycheribenchplot.core.config import (
+    DeployConfig,
+    DeployManifest,
+    PipelineConfig,
+    SessionRunConfig,
+)
 from pycheribenchplot.core.deploy import DeploymentContext, DeploySourceFetcher
 from pycheribenchplot.core.error import ConfigurationError
 from pycheribenchplot.core.session import SESSION_RUN_FILE, Session
@@ -738,3 +743,589 @@ def test_resolve_orphan_sources_does_not_touch_session(
     assert tree_after == tree_before
     fetch_all.assert_not_called()
     run_cheribuild.assert_not_called()
+
+
+# ==============================================================================
+# Benchmark update resolution
+# ==============================================================================
+
+#: Benchmark name shared by the update fixtures and the pipelines below.
+PLAN_BENCH_NAME = "bench"
+
+
+def _plan_session(
+    user_config,
+    tmp_path,
+    session_dir,
+    parameterize,
+    *,
+    iterations=1,
+    deploy=None,
+    bench_name=PLAN_BENCH_NAME,
+    parameterize_options=None,
+) -> Session:
+    """
+    Build an existing session for update resolution from a minimal pipeline.
+    """
+    bench = {
+        "name": bench_name,
+        "iterations": iterations,
+        "parameterize": parameterize,
+        "generators": [],
+    }
+    if parameterize_options is not None:
+        bench["parameterize_options"] = parameterize_options
+    pipeline = PipelineConfig.schema().load(
+        {"version": "1.0", "benchmark": bench, "deploy": deploy}
+    )
+    return Session.make_new(user_config, pipeline, tmp_path / session_dir)
+
+
+def make_pipeline(
+    parameterize=None,
+    *,
+    iterations=1,
+    deploy=None,
+    name=PLAN_BENCH_NAME,
+    parameterize_options=None,
+    **session_fields,
+) -> PipelineConfig:
+    """
+    Build a minimal candidate :class:`PipelineConfig` for update resolution.
+    """
+    bench = {
+        "name": name,
+        "iterations": iterations,
+        "parameterize": parameterize or {"target": ["local"]},
+        "generators": [],
+    }
+    if parameterize_options is not None:
+        bench["parameterize_options"] = parameterize_options
+    raw = {"version": "1.0", "benchmark": bench, "deploy": deploy}
+    raw.update(session_fields)
+    return PipelineConfig.schema().load(raw)
+
+
+def make_pipeline_2x2_superset() -> PipelineConfig:
+    """Pipeline with a 3x2 matrix: adds an ``arch`` value to the 2x2 base."""
+    return make_pipeline(
+        {
+            "target": ["local"],
+            "arch": ["x86", "arm", "riscv"],
+            "variant": ["base", "fast"],
+        }
+    )
+
+
+def make_pipeline_2x2_subset() -> PipelineConfig:
+    """Pipeline with a 1x2 matrix; rejected without ``--force``."""
+    return make_pipeline(
+        {"target": ["local"], "arch": ["x86"], "variant": ["base", "fast"]}
+    )
+
+
+def make_pipeline_iterations_decreased() -> PipelineConfig:
+    """Pipeline with ``iterations=2``; rejected without ``--force``."""
+    return make_pipeline({"target": ["local"]}, iterations=2)
+
+
+@pytest.fixture
+def session_1x1(tmp_path, benchplot_user_config):
+    """Session with a single parameterization: ``{target: "local"}``."""
+    return _plan_session(
+        benchplot_user_config, tmp_path, "s-plan-1x1", {"target": ["local"]}
+    )
+
+
+@pytest.fixture
+def session_2x2(tmp_path, benchplot_user_config):
+    """Session with a 2x2 matrix: ``arch`` x ``variant``."""
+    return _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-plan-2x2",
+        {"target": ["local"], "arch": ["x86", "arm"], "variant": ["base", "fast"]},
+    )
+
+
+@pytest.fixture
+def session_with_iterations(tmp_path, benchplot_user_config):
+    """Session with ``iterations=5`` on a 1x1 matrix."""
+    return _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-plan-iterations",
+        {"target": ["local"]},
+        iterations=5,
+    )
+
+
+def _session_tree(session: Session) -> list[Path]:
+    return sorted(
+        path.relative_to(session.session_root_path)
+        for path in session.session_root_path.rglob("*")
+    )
+
+
+def _manifest_bytes(session: Session) -> bytes:
+    return (session.session_root_path / SESSION_RUN_FILE).read_bytes()
+
+
+def _config(session: Session, **match):
+    """
+    Return the session configuration whose parameters contain ``match``.
+    """
+    for conf in session.config.configurations:
+        if all(conf.parameters.get(key) == value for key, value in match.items()):
+            return conf
+    raise AssertionError(
+        f"No configuration matching {match}: "
+        f"{[c.parameters for c in session.config.configurations]}"
+    )
+
+
+def _uuids_by_parameters(session: Session) -> dict[tuple, str]:
+    """
+    Map each configuration's sorted parameter tuple to its UUID.
+    """
+    return {
+        tuple(sorted(conf.parameters.items())): str(conf.uuid)
+        for conf in session.config.configurations
+    }
+
+
+def test_superset_accepted(session_2x2):
+    """
+    New parameter values are applied as new rows while the shared rows match;
+    resolution changes only the in-memory configuration.
+    """
+    session = session_2x2
+    manifest_before = _manifest_bytes(session)
+    tree_before = _session_tree(session)
+    old_uuids = _uuids_by_parameters(session)
+
+    orphaned = session.update(make_pipeline_2x2_superset())
+
+    assert orphaned == []
+    assert len(session.config.configurations) == 6
+    assert {conf.parameters["arch"] for conf in session.config.configurations} == {
+        "x86",
+        "arm",
+        "riscv",
+    }
+    for conf in session.config.configurations:
+        if conf.parameters["arch"] == "riscv":
+            assert str(conf.uuid) not in old_uuids.values()
+        else:
+            assert str(conf.uuid) == old_uuids[tuple(sorted(conf.parameters.items()))]
+    assert _manifest_bytes(session) == manifest_before
+    assert _session_tree(session) == tree_before
+
+
+def test_equal_accepted(session_2x2):
+    """
+    An identical matrix matches every row with nothing dropped.
+    """
+    session = session_2x2
+    old_uuids = _uuids_by_parameters(session)
+    pipeline = make_pipeline(
+        {"target": ["local"], "arch": ["x86", "arm"], "variant": ["base", "fast"]}
+    )
+
+    orphaned = session.update(pipeline)
+
+    assert orphaned == []
+    assert len(session.config.configurations) == 4
+    for conf in session.config.configurations:
+        assert str(conf.uuid) == old_uuids[tuple(sorted(conf.parameters.items()))]
+
+
+def test_subset_rejected_without_force(session_2x2):
+    """
+    Dropping parameter values orphans rows and is rejected without ``--force``,
+    leaving the session configuration and manifest untouched.
+    """
+    session = session_2x2
+    manifest_before = _manifest_bytes(session)
+    configs_before = list(session.config.configurations)
+
+    with pytest.raises(ValueError, match="Orphaned parameterization entries"):
+        session.update(make_pipeline_2x2_subset())
+
+    assert list(session.config.configurations) == configs_before
+    assert _manifest_bytes(session) == manifest_before
+
+
+def test_subset_accepted_with_force(session_2x2):
+    """
+    With ``--force`` the orphaned rows are returned for deletion.
+    """
+    session = session_2x2
+
+    orphaned = session.update(make_pipeline_2x2_subset(), force=True)
+
+    assert {conf.parameters["arch"] for conf in orphaned} == {"arm"}
+    assert len(session.config.configurations) == 2
+
+
+def test_iteration_decrease_rejected_without_force(session_with_iterations):
+    """
+    A lower iteration count is rejected without ``--force`` and does not touch
+    the session.
+    """
+    session = session_with_iterations
+    manifest_before = _manifest_bytes(session)
+
+    with pytest.raises(ValueError, match="Iteration count decreased"):
+        session.update(make_pipeline_iterations_decreased())
+
+    assert session.config.configurations[0].iterations == 5
+    assert _manifest_bytes(session) == manifest_before
+
+
+def test_iteration_decrease_accepted_with_force(session_with_iterations):
+    """
+    With ``--force`` the matched row takes the reduced iteration count so the
+    caller can truncate the excess directories.
+    """
+    session = session_with_iterations
+    assert session.config.configurations[0].iterations == 5
+
+    orphaned = session.update(make_pipeline_iterations_decreased(), force=True)
+
+    assert orphaned == []
+    assert session.config.configurations[0].iterations == 2
+
+
+def test_iteration_increase_applied(session_1x1):
+    """
+    A higher iteration count is applied to the matched row so the caller can
+    create the missing iteration directories.
+    """
+    session = session_1x1
+
+    orphaned = session.update(make_pipeline({"target": ["local"]}, iterations=3))
+
+    assert orphaned == []
+    assert session.config.configurations[0].iterations == 3
+
+
+def test_axis_removal_always_rejected(session_2x2):
+    """
+    Removing a parameter axis is rejected even with ``--force``.
+    """
+    pipeline = make_pipeline({"target": ["local"], "arch": ["x86", "arm"]})
+
+    with pytest.raises(ValueError, match="Parameter axes removed"):
+        session_2x2.update(pipeline, force=True)
+
+
+def test_uuid_preserved_for_matched(session_2x2):
+    """
+    Matched rows carry their existing UUID into the candidate configuration.
+    """
+    session = session_2x2
+    old_uuids = _uuids_by_parameters(session)
+
+    session.update(make_pipeline_2x2_superset())
+
+    matched = [
+        conf
+        for conf in session.config.configurations
+        if conf.parameters["arch"] != "riscv"
+    ]
+    assert len(matched) == 4
+    for conf in matched:
+        assert str(conf.uuid) == old_uuids[tuple(sorted(conf.parameters.items()))]
+
+
+def test_new_benchmark_gets_fresh_uuid(session_2x2):
+    """
+    Candidate rows without an existing match keep a fresh UUID.
+    """
+    session = session_2x2
+    existing = {str(conf.uuid) for conf in session.config.configurations}
+
+    session.update(make_pipeline_2x2_superset())
+
+    fresh = [
+        conf
+        for conf in session.config.configurations
+        if conf.parameters["arch"] == "riscv"
+    ]
+    assert fresh
+    for conf in fresh:
+        assert str(conf.uuid) not in existing
+
+
+def test_session_fields_updated(session_1x1):
+    """
+    Session-level fields are replaced from the resolved candidate.
+    """
+    session = session_1x1
+
+    session.update(
+        make_pipeline(
+            {"target": ["local"]},
+            concurrent_workers=3,
+            abort_on_failure=False,
+            remote_session_path="/export/remote",
+        )
+    )
+
+    assert session.config.concurrent_workers == 3
+    assert session.config.abort_on_failure is False
+    assert session.config.remote_session_path == Path("/export/remote")
+
+
+def test_benchmark_rename_always_rejected(session_1x1):
+    """
+    Changing the benchmark name is rejected even with ``--force``.
+    """
+    with pytest.raises(ValueError, match="renames are not supported"):
+        session_1x1.update(
+            make_pipeline({"target": ["local"]}, name="renamed"), force=True
+        )
+
+
+def test_axis_addition_uses_first_candidate_value(tmp_path, benchplot_user_config):
+    """
+    Existing rows are extended with the first candidate-observed value of an
+    added axis; other values of the axis are new parameterizations.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-plan-addition",
+        {"target": ["local"], "arch": ["x86"]},
+    )
+    old_uuid = str(session.config.configurations[0].uuid)
+
+    orphaned = session.update(
+        make_pipeline(
+            {"target": ["local"], "arch": ["x86"], "variant": ["base", "fast"]}
+        )
+    )
+
+    assert orphaned == []
+    base = _config(session, arch="x86", variant="base")
+    extension = _config(session, arch="x86", variant="fast")
+    assert str(base.uuid) == old_uuid
+    assert str(extension.uuid) != old_uuid
+
+
+def test_axis_addition_respects_skip_and_generation_order(
+    tmp_path, benchplot_user_config
+):
+    """
+    The base value of an added axis is the first value observed in candidate
+    generation order, accounting for skipped combinations.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-plan-skip",
+        {"target": ["local"], "arch": ["x86"]},
+    )
+    pipeline = make_pipeline(
+        {"target": ["local"], "arch": ["x86", "arm"], "variant": ["base", "fast"]},
+        parameterize_options={"skip": [{"arch": "x86", "variant": "base"}]},
+    )
+
+    session.update(pipeline)
+
+    # (x86, base) is skipped, so the existing row maps to variant "fast".
+    matched = _config(session, arch="x86")
+    assert matched.parameters == {
+        "target": "local",
+        "arch": "x86",
+        "variant": "fast",
+    }
+    arm = [
+        conf
+        for conf in session.config.configurations
+        if conf.parameters["arch"] == "arm"
+    ]
+    assert {(conf.parameters["arch"], conf.parameters["variant"]) for conf in arm} == {
+        ("arm", "base"),
+        ("arm", "fast"),
+    }
+
+
+def test_empty_candidate_rejected(session_1x1):
+    """
+    A candidate whose parameterization generates no rows is rejected explicitly.
+    """
+    pipeline = make_pipeline(
+        {"target": ["local"]}, parameterize_options={"skip": [{"target": "local"}]}
+    )
+
+    with pytest.raises(AssertionError, match="new parameterization is empty"):
+        session_1x1.update(pipeline)
+
+
+def test_duplicate_join_keys_rejected(tmp_path, benchplot_user_config):
+    """
+    Duplicate parameterization keys are rejected before any matching so no
+    many-to-many UUID or data mapping can occur.
+    """
+    raw = {
+        "uuid": str(uuid.uuid4()),
+        "name": PLAN_BENCH_NAME,
+        "configurations": [
+            {
+                "name": PLAN_BENCH_NAME,
+                "iterations": 1,
+                "parameters": {"target": "local"},
+                "uuid": str(uuid.uuid4()),
+            },
+            {
+                "name": PLAN_BENCH_NAME,
+                "iterations": 1,
+                "parameters": {"target": "local"},
+                "uuid": str(uuid.uuid4()),
+            },
+        ],
+    }
+    session_config = SessionRunConfig.schema().load(raw)
+    session = Session(
+        benchplot_user_config,
+        session_config,
+        session_path=tmp_path / "s-plan-duplicate",
+        ensure_dirs=False,
+    )
+
+    with pytest.raises(ValueError, match="Duplicate parameterization keys"):
+        session.update(make_pipeline({"target": ["local"]}))
+
+
+def test_unsupported_pipeline_version_rejected(session_1x1):
+    """
+    Resolution uses the normal :meth:`SessionRunConfig.generate` dispatch, so an
+    unsupported version fails exactly like ``session create``.
+    """
+    pipeline = PipelineConfig.schema().load(
+        {
+            "version": "2.0",
+            "benchmark": {
+                "name": PLAN_BENCH_NAME,
+                "parameterize": {"target": ["local"]},
+            },
+        }
+    )
+
+    with pytest.raises(RuntimeError, match="Invalid configuration version"):
+        session_1x1.update(pipeline)
+
+
+def test_candidate_user_templates_resolved(session_1x1, benchplot_user_config):
+    """
+    Candidate user templates are resolved with the same semantics as a newly
+    loaded session.
+    """
+    pipeline = PipelineConfig.schema().load(
+        {
+            "version": "1.0",
+            "remote_session_path": "{user.session_path}/remote",
+            "benchmark": {
+                "name": PLAN_BENCH_NAME,
+                "parameterize": {"target": ["local"]},
+            },
+        }
+    )
+
+    session_1x1.update(pipeline)
+
+    assert (
+        session_1x1.config.remote_session_path
+        == benchplot_user_config.session_path / "remote"
+    )
+
+
+def test_deploy_target_coverage_uses_generation_semantics(
+    tmp_path, benchplot_user_config
+):
+    """
+    Resolution delegates root parameters, derived parameters, explicit target
+    values and deploy-system first-match behavior to candidate generation, and
+    preserves its configuration error for an uncovered target.
+    """
+    deploy = {
+        "system": [
+            {"name": "primary", "matches": {"arch": "a"}},
+            {"name": "secondary", "matches": {"arch": "a"}},
+            {"name": "fallback", "matches": {}},
+        ],
+    }
+    pipeline = PipelineConfig.schema().load(
+        {
+            "version": "1.0",
+            "benchmark": {
+                "name": PLAN_BENCH_NAME,
+                "parameterize": {"arch": ["a", "b"], "target": ["explicit"]},
+                "parameterize_options": {
+                    "derived": {
+                        "kernel": [
+                            {"matches": {"arch": "a"}, "value": "K1"},
+                            {"matches": {}, "value": "K2"},
+                        ]
+                    }
+                },
+            },
+            "deploy": deploy,
+        }
+    )
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-plan-targets",
+        {"target": ["explicit"]},
+        deploy=deploy,
+    )
+
+    session.update(pipeline)
+
+    assert session.config.deploy is not None
+    first = _config(session, arch="a")
+    second = _config(session, arch="b")
+    # Root and derived parameters come from generation.
+    assert first.parameters["kernel"] == "K1"
+    assert second.parameters["kernel"] == "K2"
+    # An explicit target axis value overrides the matched system name...
+    assert first.parameters["target"] == "explicit"
+    assert second.parameters["target"] == "explicit"
+    # ...while the first matching deploy system is still attached.
+    assert first.system_target.name == "primary"
+    assert second.system_target.name == "fallback"
+
+    uncovered = PipelineConfig.schema().load(
+        {
+            "version": "1.0",
+            "benchmark": {
+                "name": PLAN_BENCH_NAME,
+                "parameterize": {"arch": ["a", "b"], "target": ["explicit"]},
+            },
+            "deploy": {"system": [{"name": "only-a", "matches": {"arch": "a"}}]},
+        }
+    )
+    with pytest.raises(ConfigurationError, match="Invalid configuration"):
+        session.update(uncovered)
+
+
+def test_update_resolution_is_non_mutating(session_1x1, mocker):
+    """
+    Resolving an update changes only the in-memory configuration: it does not
+    create directories or rewrite the session manifest.
+    """
+    session = session_1x1
+    manifest_before = _manifest_bytes(session)
+    tree_before = _session_tree(session)
+    ensure_dirs = mocker.patch.object(Session, "_ensure_dir_tree")
+
+    orphaned = session.update(make_pipeline({"target": ["local"]}, iterations=2))
+
+    assert orphaned == []
+    assert session.config.configurations[0].iterations == 2
+    ensure_dirs.assert_not_called()
+    assert _manifest_bytes(session) == manifest_before
+    assert _session_tree(session) == tree_before
