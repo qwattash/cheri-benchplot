@@ -12,7 +12,7 @@ from pycheribenchplot.core.config import (
     DeployManifest,
     SessionRunConfig,
 )
-from pycheribenchplot.core.session import Session, SESSION_RUN_FILE
+from pycheribenchplot.core.session import Session
 from .util.deploy import make_deploy_session
 from .util.session import TaskFactory, benchplot_user_config
 
@@ -1047,7 +1047,7 @@ def test_bundle_excludes_deploy_tree(tmp_path, benchplot_user_config):
     with tarfile.open(bundle_file) as bundle:
         names = bundle.getnames()
     prefix = f"{session.name}/"
-    assert f"{prefix}{SESSION_RUN_FILE}" in names
+    assert f"{prefix}{Session.session_manifest}" in names
     assert not any(
         name == f"{prefix}deploy" or name.startswith(f"{prefix}deploy/")
         for name in names
@@ -1170,7 +1170,7 @@ def test_session_constructor_non_mutating_load_skips_directory_creation(
     _build_persisted_session(session_path)
     _remove_standard_dirs(session_path)
 
-    config = SessionRunConfig.load_json(session_path / SESSION_RUN_FILE)
+    config = SessionRunConfig.load_json(session_path / Session.session_manifest)
     session = Session(
         benchplot_user_config, config, session_path=session_path, ensure_dirs=False
     )

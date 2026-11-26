@@ -11,7 +11,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
-from typing import Any, Self
+from typing import Any, Self, TYPE_CHECKING
 
 from .config import (
     AssembledDistTargetConfig,
@@ -24,8 +24,10 @@ from .config import (
     FetchTargetConfig,
 )
 from .error import ConfigurationError
-from .session import SESSION_RUN_FILE, Session
 from .util import new_logger, resolve_system_command
+
+if TYPE_CHECKING:
+    from .session import Session
 
 _HASH_CHUNK_SIZE = 65536
 _GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -145,8 +147,8 @@ def _stage_session_bundle(
     guest_session_dir = extra_files_dir / guest_rel.as_posix()
     guest_session_dir.mkdir(parents=True, exist_ok=True)
 
-    session_run_src = session.session_root_path / SESSION_RUN_FILE
-    session_run_dst = guest_session_dir / SESSION_RUN_FILE
+    session_run_src = session.session_root_path / session.session_manifest
+    session_run_dst = guest_session_dir / session.session_manifest
     if session_run_src.is_file():
         shutil.copy2(session_run_src, session_run_dst)
     else:

@@ -24,14 +24,13 @@ from .config import (
     PipelineConfig,
     SessionRunConfig,
 )
+from .deploy import DeploymentContext
 from .error import ConfigurationError
 from .scheduler import TaskScheduler
 from .shellgen import TemplateContextBase
 from .task import AnalysisTask, ExecutionTask, SessionTask, TaskRegistry
 from .util import new_logger
 
-#: Constant, name of the generated session configuration file
-SESSION_RUN_FILE = "session-run.json"
 benchplot_logger = logging.getLogger("cheri-benchplot")
 
 # XXX Is `target` reserved as well?
@@ -141,7 +140,7 @@ class Session:
         run_config = SessionRunConfig.generate(user_config, config)
         run_config.name = session_path.name
         session_path.mkdir()
-        with open(session_path / SESSION_RUN_FILE, "w") as runfile:
+        with open(session_path / cls.session_manifest, "w") as runfile:
             runfile.write(run_config.emit_json())
         session = Session(user_config, run_config, session_path=session_path)
         session.import_assets(config.assets, workdir)
@@ -156,7 +155,7 @@ class Session:
         :param path: The path to a directory
         :return: True if the path contains a session information
         """
-        if (path / SESSION_RUN_FILE).exists():
+        if (path / cls.session_manifest).exists():
             return True
         return False
 
@@ -184,7 +183,7 @@ class Session:
             benchplot_logger.debug("Session for %s not found", path)
             return None
 
-        config = SessionRunConfig.load_json(path / SESSION_RUN_FILE)
+        config = SessionRunConfig.load_json(path / cls.session_manifest)
         session = Session(
             user_config, config, session_path=path, ensure_dirs=ensure_dirs
         )
@@ -345,7 +344,7 @@ class Session:
         """
         Atomically replace ``session-run.json`` with the current in-memory config.
         """
-        session_run_path = self.session_root_path / SESSION_RUN_FILE
+        session_run_path = self.session_root_path / self.session_manifest
         tmp_path = session_run_path.with_suffix(".tmp")
         try:
             tmp_path.write_text(self.config.emit_json() + "\n")
@@ -361,6 +360,9 @@ class Session:
     @property
     def uuid(self):
         return self.config.uuid
+
+    #: Constant, name of the session manifest file.
+    session_manifest = "session-run.json"
 
     @property
     def workload_run_script(self) -> str:
@@ -556,7 +558,7 @@ class Session:
             file_list = bundle.getnames()
             for name in file_list:
                 bundle_entry = Path(name)
-                if bundle_entry.name == SESSION_RUN_FILE:
+                if bundle_entry.name == self.session_manifest:
                     bundled_session_root = bundle_entry.parent
                     break
             else:
@@ -568,7 +570,7 @@ class Session:
 
         extracted_session = output_path / bundled_session_root
         # Verify that the session bundle is sensible
-        assert (extracted_session / SESSION_RUN_FILE).exists()
+        assert (extracted_session / self.session_manifest).exists()
         self.logger.info("Fetched session results bundle")
         return extracted_session
 
@@ -844,26 +846,24 @@ class Session:
             copy_function=_handle_file_merge,
         )
 
-    def update(
-        self, config: PipelineConfig, *, force: bool = False
-    ) -> list[BenchmarkRunConfig]:
+    def update(self, config: PipelineConfig, *, force: bool = False) -> None:
         """
-        Resolve a whole-session update from a complete pipeline configuration.
+        Apply a whole-session update from a complete pipeline configuration.
 
         The update target session configuration is resolved exactly like a newly
         created session.
         Existing benchmark rows are matched to updated rows with keys sorted
         according to the new parameterization axes ordering. Matched rows carry
-        their existing UUID, new rows keep fresh UUIDs, dropped rows are returned
-        so the caller can discard their data.
+        their existing UUID, new rows keep fresh UUIDs, dropped rows are discarded.
 
-        On success the resolved updated configuration replaces the session's
-        in-memory configuration.
+        This is a two-stage operation, first the update is validated and then
+        applied to the session filesystem.
+        The update should remain idempotent and leave the session untouched upon
+        validation failure.
 
         :param config: The complete update target pipeline configuration.
         :param force: Allow discarding orphaned rows and truncating iteration counts.
         :raises ValueError: If the update cannot be applied to the session.
-        :return: The existing benchmark configurations absent from the update.
         """
         update_config = SessionRunConfig.generate(self.user_config, config)
         update_config = self._resolve_config_template(update_config)
@@ -919,27 +919,29 @@ class Session:
                 )
                 raise ValueError("Duplicate parameterization keys")
 
-        # Map existing benchmark instances to the new keys
+        # Map existing benchmark instances to the new keys and collect the rows
+        # the candidate no longer contains.
         curr_by_key = {}
-        for conf in self.config.configurations:
-            params = {**conf.parameters, **base_values}
-            key = tuple(params[axis] for axis in update_axes)
-            curr_by_key[key] = conf
-        # Determine orphaned benchmark instances in new configuration
         orphaned = []
         for conf in self.config.configurations:
             params = {**conf.parameters, **base_values}
             key = tuple(params[axis] for axis in update_axes)
+            curr_by_key[key] = conf
             if key in alignment.left_only_keys:
                 orphaned.append(conf)
 
+        # Matched rows carry their existing UUID, the remaining candidate rows
+        # are new parameterizations that keep their fresh UUID.
         matched: list[tuple[BenchmarkRunConfig, BenchmarkRunConfig]] = []
+        new_configurations: list[BenchmarkRunConfig] = []
         for conf in update_config.configurations:
             key = tuple(conf.parameters[axis] for axis in update_axes)
             if key in alignment.common_keys:
                 curr_conf = curr_by_key[key]
                 conf.uuid = curr_conf.uuid
                 matched.append((curr_conf, conf))
+            else:
+                new_configurations.append(conf)
 
         if orphaned and not force:
             self.logger.error(
@@ -958,17 +960,69 @@ class Session:
                 )
                 raise ValueError("Iteration count decreased")
 
-        # Apply the resolved candidate to the in-memory session configuration.
-        self.config.deploy = update_config.deploy
+        # Determined orphaned deployment sources for removal.
+        curr_deploy = self.config.deploy
+        new_deploy = update_config.deploy
+
+        orphan_sources = DeploymentContext.from_session(self).resolve_orphan_sources(
+            curr_deploy, new_deploy
+        )
+
+        # Validation done, mutate the session. No rollback from this point.
+
+        self.config.deploy = new_deploy
         self.config.configurations = update_config.configurations
         self.config.concurrent_workers = update_config.concurrent_workers
         self.config.abort_on_failure = update_config.abort_on_failure
         self.config.remote_session_path = update_config.remote_session_path
+
+        self._ensure_dir_tree()
+        self.clean_generated()
+
+        # Update the deployment layout for the new manifest and remove orphans
+        if new_deploy is None:
+            deploy_root = self.get_deploy_root_path()
+            if deploy_root.exists():
+                shutil.rmtree(deploy_root)
+        else:
+            deploy_context = DeploymentContext.from_session(self)
+            deploy_context.write_cheribuild_config(
+                deploy_context.cheribuild_config_path, new_deploy
+            )
+            for path in orphan_sources:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+
+        # Remove the data of the discarded benchmarks
+        data_root = self.get_data_root_path()
+        for conf in orphaned:
+            bench_dir = data_root / f"{conf.name}-{conf.uuid}"
+            if bench_dir.exists():
+                shutil.rmtree(bench_dir)
+
+        # Create the layout for the new parameterizations and synchronize the
+        # iteration directories.
+        for conf in new_configurations:
+            bench_dir = data_root / f"{conf.name}-{conf.uuid}"
+            bench_dir.mkdir(parents=True, exist_ok=True)
+            for iteration in range(conf.iterations):
+                (bench_dir / str(iteration)).mkdir(exist_ok=True)
+        for curr_conf, new_conf in matched:
+            bench_dir = data_root / f"{new_conf.name}-{new_conf.uuid}"
+            bench_dir.mkdir(parents=True, exist_ok=True)
+            for iteration in range(curr_conf.iterations, new_conf.iterations):
+                (bench_dir / str(iteration)).mkdir(exist_ok=True)
+            for iteration in range(new_conf.iterations, curr_conf.iterations):
+                iter_dir = bench_dir / str(iteration)
+                if iter_dir.exists():
+                    shutil.rmtree(iter_dir)
+
         self.parameterization_matrix = self._resolve_parameterization_matrix(
             self.config
         )
-
-        return orphaned
+        self.write_config()
 
     def get_metadata_root_path(self) -> Path:
         """

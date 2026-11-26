@@ -27,7 +27,7 @@ from pycheribenchplot.core.deploy import (
     SessionDeployment,
 )
 from pycheribenchplot.core.error import ConfigurationError
-from pycheribenchplot.core.session import SESSION_RUN_FILE, Session
+from pycheribenchplot.core.session import Session
 from .util.deploy import FakeGit, make_deploy_session
 from .util.session import benchplot_user_config
 
@@ -213,7 +213,9 @@ def test_fetch_git_clone_by_tag_and_pin(
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
     assert (repo_dir / ".git").is_dir()
 
-    saved = SessionRunConfig.load_json(session.session_root_path / SESSION_RUN_FILE)
+    saved = SessionRunConfig.load_json(
+        session.session_root_path / session.session_manifest
+    )
     assert saved.deploy.fetch["repo"].revision == SHA1
 
 

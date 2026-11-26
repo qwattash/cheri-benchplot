@@ -1,10 +1,12 @@
 """
-Tests for the shared generated-output cleanup introduced for `session update`:
-`Session.clean_generated()` and the standalone `session clean --generated` CLI
-mode.
+Tests for `session update`: the shared generated-output cleanup
+(`Session.clean_generated()` and the standalone `session clean --generated` CLI
+mode), the fetch cleanup planning, the update resolution policy and the
+filesystem mutation phase applied by `Session.update()`.
 """
 
 import json
+import shutil
 import uuid
 from pathlib import Path
 
@@ -19,7 +21,7 @@ from pycheribenchplot.core.config import (
 )
 from pycheribenchplot.core.deploy import DeploymentContext, DeploySourceFetcher
 from pycheribenchplot.core.error import ConfigurationError
-from pycheribenchplot.core.session import SESSION_RUN_FILE, Session
+from pycheribenchplot.core.session import Session
 from .util.cli import make_subcommand, parse_args
 from .util.deploy import make_deploy_session
 from .util.session import benchplot_user_config  # noqa: F401 (fixture)
@@ -107,7 +109,7 @@ def test_clean_generated_mode_exact_semantics(tmp_path, benchplot_user_config):
     metadata = session.get_metadata_root_path() / "meta.json"
     metadata.write_text("meta")
 
-    manifest_path = session.session_root_path / SESSION_RUN_FILE
+    manifest_path = session.session_root_path / session.session_manifest
     manifest_before = manifest_path.read_bytes()
 
     session.clean_generated()
@@ -137,7 +139,7 @@ def test_clean_generated_ignores_missing_paths(tmp_path, benchplot_user_config):
     creates directories nor rewrites the manifest.
     """
     session = _make_session(benchplot_user_config, tmp_path, "s-clean-empty")
-    manifest_path = session.session_root_path / SESSION_RUN_FILE
+    manifest_path = session.session_root_path / session.session_manifest
     manifest_before = manifest_path.read_bytes()
 
     session.clean_generated()
@@ -722,7 +724,7 @@ def test_resolve_orphan_sources_does_not_touch_session(
         }
     )
     new = _manifest({})
-    manifest_path = session.session_root_path / SESSION_RUN_FILE
+    manifest_path = session.session_root_path / session.session_manifest
     manifest_before = manifest_path.read_bytes()
     tree_before = sorted(
         path.relative_to(session.session_root_path)
@@ -868,7 +870,7 @@ def _session_tree(session: Session) -> list[Path]:
 
 
 def _manifest_bytes(session: Session) -> bytes:
-    return (session.session_root_path / SESSION_RUN_FILE).read_bytes()
+    return (session.session_root_path / session.session_manifest).read_bytes()
 
 
 def _config(session: Session, **match):
@@ -896,17 +898,13 @@ def _uuids_by_parameters(session: Session) -> dict[tuple, str]:
 
 def test_superset_accepted(session_2x2):
     """
-    New parameter values are applied as new rows while the shared rows match;
-    resolution changes only the in-memory configuration.
+    New parameter values are applied as new rows while the shared rows match.
     """
     session = session_2x2
-    manifest_before = _manifest_bytes(session)
-    tree_before = _session_tree(session)
     old_uuids = _uuids_by_parameters(session)
 
-    orphaned = session.update(make_pipeline_2x2_superset())
+    session.update(make_pipeline_2x2_superset())
 
-    assert orphaned == []
     assert len(session.config.configurations) == 6
     assert {conf.parameters["arch"] for conf in session.config.configurations} == {
         "x86",
@@ -918,8 +916,6 @@ def test_superset_accepted(session_2x2):
             assert str(conf.uuid) not in old_uuids.values()
         else:
             assert str(conf.uuid) == old_uuids[tuple(sorted(conf.parameters.items()))]
-    assert _manifest_bytes(session) == manifest_before
-    assert _session_tree(session) == tree_before
 
 
 def test_equal_accepted(session_2x2):
@@ -932,9 +928,8 @@ def test_equal_accepted(session_2x2):
         {"target": ["local"], "arch": ["x86", "arm"], "variant": ["base", "fast"]}
     )
 
-    orphaned = session.update(pipeline)
+    session.update(pipeline)
 
-    assert orphaned == []
     assert len(session.config.configurations) == 4
     for conf in session.config.configurations:
         assert str(conf.uuid) == old_uuids[tuple(sorted(conf.parameters.items()))]
@@ -958,13 +953,15 @@ def test_subset_rejected_without_force(session_2x2):
 
 def test_subset_accepted_with_force(session_2x2):
     """
-    With ``--force`` the orphaned rows are returned for deletion.
+    With ``--force`` the orphaned rows are discarded.
     """
     session = session_2x2
 
-    orphaned = session.update(make_pipeline_2x2_subset(), force=True)
+    session.update(make_pipeline_2x2_subset(), force=True)
 
-    assert {conf.parameters["arch"] for conf in orphaned} == {"arm"}
+    assert {conf.parameters["arch"] for conf in session.config.configurations} == {
+        "x86"
+    }
     assert len(session.config.configurations) == 2
 
 
@@ -985,29 +982,38 @@ def test_iteration_decrease_rejected_without_force(session_with_iterations):
 
 def test_iteration_decrease_accepted_with_force(session_with_iterations):
     """
-    With ``--force`` the matched row takes the reduced iteration count so the
-    caller can truncate the excess directories.
+    With ``--force`` the matched row takes the reduced iteration count and the
+    excess iteration directories are removed.
     """
     session = session_with_iterations
     assert session.config.configurations[0].iterations == 5
+    bench_dir = _benchmark_by_parameters(
+        session, target="local"
+    ).get_benchmark_data_path()
+    for i in range(5):
+        _write(bench_dir / str(i) / "results.txt", f"raw {i}\n")
 
-    orphaned = session.update(make_pipeline_iterations_decreased(), force=True)
+    session.update(make_pipeline_iterations_decreased(), force=True)
 
-    assert orphaned == []
     assert session.config.configurations[0].iterations == 2
+    assert _iterations_present(bench_dir) == {0, 1}
 
 
 def test_iteration_increase_applied(session_1x1):
     """
-    A higher iteration count is applied to the matched row so the caller can
-    create the missing iteration directories.
+    A higher iteration count is applied to the matched row and the missing
+    iteration directories are created.
     """
     session = session_1x1
+    bench_dir = _benchmark_by_parameters(
+        session, target="local"
+    ).get_benchmark_data_path()
+    _write(bench_dir / "0" / "results.txt", "raw\n")
 
-    orphaned = session.update(make_pipeline({"target": ["local"]}, iterations=3))
+    session.update(make_pipeline({"target": ["local"]}, iterations=3))
 
-    assert orphaned == []
     assert session.config.configurations[0].iterations == 3
+    assert _iterations_present(bench_dir) == {0, 1, 2}
 
 
 def test_axis_removal_always_rejected(session_2x2):
@@ -1101,13 +1107,12 @@ def test_axis_addition_uses_first_candidate_value(tmp_path, benchplot_user_confi
     )
     old_uuid = str(session.config.configurations[0].uuid)
 
-    orphaned = session.update(
+    session.update(
         make_pipeline(
             {"target": ["local"], "arch": ["x86"], "variant": ["base", "fast"]}
         )
     )
 
-    assert orphaned == []
     base = _config(session, arch="x86", variant="base")
     extension = _config(session, arch="x86", variant="fast")
     assert str(base.uuid) == old_uuid
@@ -1312,20 +1317,545 @@ def test_deploy_target_coverage_uses_generation_semantics(
         session.update(uncovered)
 
 
-def test_update_resolution_is_non_mutating(session_1x1, mocker):
+def test_rejected_update_leaves_session_untouched(session_1x1, mocker):
     """
-    Resolving an update changes only the in-memory configuration: it does not
-    create directories or rewrite the session manifest.
+    A failed update leaves the session configuration, manifest and directory
+    tree untouched, and never initializes the standard directories.
     """
     session = session_1x1
     manifest_before = _manifest_bytes(session)
     tree_before = _session_tree(session)
+    configs_before = list(session.config.configurations)
     ensure_dirs = mocker.patch.object(Session, "_ensure_dir_tree")
 
-    orphaned = session.update(make_pipeline({"target": ["local"]}, iterations=2))
+    with pytest.raises(ValueError, match="renames are not supported"):
+        session.update(make_pipeline({"target": ["local"]}, name="renamed"))
 
-    assert orphaned == []
-    assert session.config.configurations[0].iterations == 2
+    assert list(session.config.configurations) == configs_before
     ensure_dirs.assert_not_called()
     assert _manifest_bytes(session) == manifest_before
     assert _session_tree(session) == tree_before
+
+
+# ==============================================================================
+# Update mutation phase (integration)
+# ==============================================================================
+
+
+def _git_fetch(url, *, revision=SHA1, **extra) -> dict:
+    return {"url": url, "revision": revision, **extra}
+
+
+def _write(path: Path, content: str = "state\n") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    return path
+
+
+def _benchmark_by_parameters(session: Session, **match):
+    for bench in session.all_benchmarks():
+        if all(bench.parameters.get(key) == value for key, value in match.items()):
+            return bench
+    raise AssertionError(
+        f"No benchmark matching {match}: "
+        f"{[b.parameters for b in session.all_benchmarks()]}"
+    )
+
+
+def _iterations_present(bench_dir: Path) -> set[int]:
+    if not bench_dir.exists():
+        return set()
+    return {
+        int(path.name)
+        for path in bench_dir.iterdir()
+        if path.is_dir() and path.name.isdigit()
+    }
+
+
+def _manifest_json(session: Session) -> dict:
+    return json.loads(
+        (session.session_root_path / session.session_manifest).read_text()
+    )
+
+
+def test_update_replaces_both_sections(tmp_path, benchplot_user_config):
+    """
+    Deployment and benchmark configuration are always updated together, and the
+    old deployment outputs are cleaned while the manifest is committed.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-both",
+        {"target": ["local"], "arch": ["x86"]},
+        deploy={"fetch": {"old-repo": _git_fetch("https://example.com/old.git")}},
+    )
+    deploy_root = session.get_deploy_root_path()
+    old_src = _write(deploy_root / "src" / "old-repo" / "file.c")
+    dist_image = _write(deploy_root / "dist" / "img.tar.zst", "image")
+
+    session.update(
+        make_pipeline(
+            {"target": ["local"], "arch": ["x86", "arm"]},
+            deploy={"fetch": {"new-repo": _git_fetch("https://example.com/new.git")}},
+        )
+    )
+
+    assert set(session.config.deploy.fetch) == {"new-repo"}
+    assert {c.parameters["arch"] for c in session.config.configurations} == {
+        "x86",
+        "arm",
+    }
+    assert not old_src.exists()
+    assert not dist_image.exists()
+    manifest = _manifest_json(session)
+    assert set(manifest["deploy"]["fetch"]) == {"new-repo"}
+    assert {c["parameters"]["arch"] for c in manifest["configurations"]} == {
+        "x86",
+        "arm",
+    }
+
+
+def test_validation_failure_untouches_session(tmp_path, benchplot_user_config):
+    """
+    A rejected update performs no deploy cleanup, does not rewrite the manifest
+    and does not recreate missing standard directories.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-reject",
+        {"target": ["local"], "arch": ["x86", "arm"]},
+        deploy={"fetch": {"repo": _git_fetch("https://example.com/repo.git")}},
+    )
+    deploy_root = session.get_deploy_root_path()
+    source = _write(deploy_root / "src" / "repo" / "file.c")
+    dist_image = _write(deploy_root / "dist" / "img.tar.zst", "image")
+    top_script = _write(session.get_data_root_path() / "auto-run.sh", "#!/bin/sh\n")
+    # A missing standard directory must not be recreated by a rejected update.
+    shutil.rmtree(session.get_plot_root_path())
+    manifest_before = _manifest_bytes(session)
+
+    with pytest.raises(ValueError, match="Orphaned parameterization entries"):
+        session.update(
+            make_pipeline(
+                {"target": ["local"], "arch": ["x86"]},
+                deploy={"fetch": {"repo": _git_fetch("https://example.com/repo.git")}},
+            )
+        )
+
+    assert source.exists()
+    assert dist_image.exists()
+    assert top_script.exists()
+    assert not session.get_plot_root_path().exists()
+    assert _manifest_bytes(session) == manifest_before
+
+
+def test_deploy_partial_clean_retains_reusable_state(tmp_path, benchplot_user_config):
+    """
+    Update removes the distribution and staging artefacts but retains fetch
+    sources, downloads, build and SDK directories.
+    """
+    deploy = {"fetch": {"repo": _git_fetch("https://example.com/repo.git")}}
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-partial",
+        {"target": ["local"]},
+        deploy=deploy,
+    )
+    deploy_root = session.get_deploy_root_path()
+    retained = [
+        _write(deploy_root / "src" / "repo" / "file.c"),
+        _write(deploy_root / "downloads" / "pkg.tar.gz"),
+        _write(deploy_root / "build" / "obj"),
+        _write(deploy_root / "cherisdk" / "sdk"),
+    ]
+    dist_image = _write(deploy_root / "dist" / "img.tar.zst", "image")
+    staging = _write(deploy_root / "extra-files" / "service.conf", "conf")
+
+    session.update(make_pipeline({"target": ["local"]}, deploy=deploy))
+
+    assert not dist_image.exists()
+    assert not staging.exists()
+    for path in retained:
+        assert path.exists(), path
+
+
+def test_deploy_orphaned_fetch_paths_removed(tmp_path, benchplot_user_config):
+    """
+    A fetch destination dropped or moved by the new manifest is removed, while
+    unchanged destinations and the new destination are retained.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-fetch",
+        {"target": ["local"]},
+        deploy={
+            "fetch": {
+                "repo": _git_fetch("https://example.com/repo.git", dest="src/old"),
+                "keep": _git_fetch("https://example.com/keep.git", dest="src/keep"),
+            }
+        },
+    )
+    deploy_root = session.get_deploy_root_path()
+    old_dest = _write(deploy_root / "src" / "old" / "file.c")
+    new_dest = _write(deploy_root / "src" / "new" / "file.c")
+    kept_dest = _write(deploy_root / "src" / "keep" / "file.c")
+
+    session.update(
+        make_pipeline(
+            {"target": ["local"]},
+            deploy={
+                "fetch": {
+                    "repo": _git_fetch("https://example.com/repo.git", dest="src/new"),
+                    "keep": _git_fetch("https://example.com/keep.git", dest="src/keep"),
+                }
+            },
+        )
+    )
+
+    assert not old_dest.exists()
+    assert new_dest.exists()
+    assert kept_dest.exists()
+
+
+def test_cheribuild_config_regenerated(tmp_path, benchplot_user_config):
+    """
+    A non-null deployment regenerates ``deploy/cheribuild.json`` from the new
+    manifest without fetching or building anything.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-cheribuild",
+        {"target": ["local"]},
+        deploy={"cheribuild": {"targets": [], "config": {"old-option": True}}},
+    )
+    config_path = session.get_deploy_root_path() / "cheribuild.json"
+    _write(config_path, '{"stale-option": true}\n')
+
+    session.update(
+        make_pipeline(
+            {"target": ["local"]},
+            deploy={"cheribuild": {"targets": [], "config": {"new": {"option": 7}}}},
+        )
+    )
+
+    regenerated = json.loads(config_path.read_text())
+    assert "stale-option" not in regenerated
+    assert "old-option" not in regenerated
+    assert regenerated["new"]["option"] == 7
+    assert regenerated["source-root"] == str(session.get_deploy_root_path() / "src")
+
+
+def test_cheribuild_orphan_query_uses_old_and_new_configs(
+    tmp_path, benchplot_user_config, mocker
+):
+    """
+    Update resolves ``cheribuild://`` fetch destinations through queries against
+    configurations rebuilt from the old and new manifests, not the on-disk
+    ``cheribuild.json``, so a partially applied update can be retried safely.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-cb-query",
+        {"target": ["local"]},
+        deploy={
+            "fetch": {
+                "llvm": {
+                    "url": "cheribuild://morello-llvm-native",
+                    "revision": SHA1,
+                    "dest": "src/old-llvm",
+                }
+            }
+        },
+    )
+    context = DeploymentContext.from_session(session)
+    deploy_root = context.deploy_root
+    old_dest = _write(deploy_root / "src" / "old-llvm-src" / "file.c")
+    new_dest = _write(deploy_root / "src" / "new-llvm-src" / "file.c")
+    _write(deploy_root / "cheribuild.json", '{"stale": true}\n')
+    session_root = session.session_root_path.resolve()
+    queried = []
+
+    def fake_query(option_key, cfg_path, manifest=None):
+        assert option_key == "morello-llvm-native/source-directory"
+        cfg_path = Path(cfg_path)
+        queried.append((manifest, cfg_path, json.loads(cfg_path.read_text())))
+        return str(context.src_root / f"{manifest.fetch['llvm'].dest.name}-src")
+
+    mocker.patch.object(
+        DeploymentContext, "query_cheribuild_option", side_effect=fake_query
+    )
+
+    session.update(
+        make_pipeline(
+            {"target": ["local"]},
+            deploy={
+                "fetch": {
+                    "llvm": {
+                        "url": "cheribuild://morello-llvm-native",
+                        "revision": SHA1,
+                        "dest": "src/new-llvm",
+                    }
+                }
+            },
+        )
+    )
+
+    # The new manifest is queried first, then the old one, each with a config
+    # rebuilt from its own manifest outside the session.
+    assert [manifest is not None for manifest, _, _ in queried] == [True, True]
+    assert queried[0][2]["morello-llvm-native"]["source-directory"] == str(
+        (deploy_root / "src" / "new-llvm").resolve()
+    )
+    assert queried[1][2]["morello-llvm-native"]["source-directory"] == str(
+        (deploy_root / "src" / "old-llvm").resolve()
+    )
+    for _, cfg_path, _ in queried:
+        assert not cfg_path.is_relative_to(session_root)
+    assert not old_dest.exists()
+    assert new_dest.exists()
+    assert "stale" not in json.loads((deploy_root / "cheribuild.json").read_text())
+
+
+def test_deploy_with_null_previous_deploy(tmp_path, benchplot_user_config):
+    """
+    A session without a deployment can adopt a non-null deployment additively.
+    """
+    session = _plan_session(
+        benchplot_user_config, tmp_path, "s-upd-null-old", {"target": ["local"]}
+    )
+    deploy = {"fetch": {"repo": _git_fetch("https://example.com/repo.git")}}
+
+    session.update(make_pipeline({"target": ["local"]}, deploy=deploy))
+
+    assert session.config.deploy is not None
+    assert set(session.config.deploy.fetch) == {"repo"}
+    assert (session.get_deploy_root_path() / "cheribuild.json").is_file()
+
+
+def test_null_new_deploy_removes_entire_tree(tmp_path, benchplot_user_config):
+    """
+    A null deployment in the new pipeline clears the manifest and removes the
+    whole deployment tree.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-null-new",
+        {"target": ["local"]},
+        deploy={"fetch": {"repo": _git_fetch("https://example.com/repo.git")}},
+    )
+    deploy_root = session.get_deploy_root_path()
+    _write(deploy_root / "src" / "repo" / "file.c")
+    _write(deploy_root / "build" / "obj")
+
+    session.update(make_pipeline({"target": ["local"]}))
+
+    assert session.config.deploy is None
+    assert not deploy_root.exists()
+    assert _manifest_json(session)["deploy"] is None
+
+
+def test_idempotent(tmp_path, benchplot_user_config):
+    """
+    Applying the same update twice converges to an identical manifest and layout.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-idempotent",
+        {"target": ["local"], "arch": ["x86"]},
+        deploy={"fetch": {"repo": _git_fetch("https://example.com/repo.git")}},
+    )
+    pipeline = make_pipeline(
+        {"target": ["local"], "arch": ["x86", "arm"]},
+        deploy={"fetch": {"repo": _git_fetch("https://example.com/repo.git")}},
+    )
+
+    session.update(pipeline)
+    manifest_after = _manifest_bytes(session)
+    tree_after = _session_tree(session)
+
+    session.update(pipeline)
+
+    assert _manifest_bytes(session) == manifest_after
+    assert _session_tree(session) == tree_after
+
+
+def test_existing_run_data_preserved(tmp_path, benchplot_user_config):
+    """
+    Matched raw run data survives an update while the generated scripts are
+    removed.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-data",
+        {"target": ["local"]},
+        iterations=2,
+    )
+    bench_dir = _benchmark_by_parameters(
+        session, target="local"
+    ).get_benchmark_data_path()
+    results = [
+        _write(bench_dir / str(i) / "results.txt", f"data {i}\n") for i in range(2)
+    ]
+    runner_script = _write(bench_dir / session.workload_run_script, "#!/bin/sh\n")
+    top_script = _write(session.get_data_root_path() / "auto-run.sh", "#!/bin/sh\n")
+
+    session.update(make_pipeline({"target": ["local"]}, iterations=2))
+
+    for path in results:
+        assert path.exists()
+    assert not runner_script.exists()
+    assert not top_script.exists()
+
+
+def test_axis_addition_layout_and_uuid_mapping(tmp_path, benchplot_user_config):
+    """
+    The base row of an added axis keeps its UUID and data directory, while the
+    other values of the axis get fresh UUIDs and directories.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-axis-add",
+        {"target": ["local"], "arch": ["x86"]},
+    )
+    old_uuid = str(session.config.configurations[0].uuid)
+    old_bench_dir = _benchmark_by_parameters(
+        session, arch="x86"
+    ).get_benchmark_data_path()
+    old_data = _write(old_bench_dir / "0" / "results.txt", "raw\n")
+
+    session.update(
+        make_pipeline(
+            {"target": ["local"], "arch": ["x86"], "variant": ["base", "fast"]}
+        )
+    )
+
+    base = _benchmark_by_parameters(session, arch="x86", variant="base")
+    extension = _benchmark_by_parameters(session, arch="x86", variant="fast")
+    assert str(base.uuid) == old_uuid
+    assert base.get_benchmark_data_path() == old_bench_dir
+    assert old_data.exists()
+    assert str(extension.uuid) != old_uuid
+    assert _iterations_present(extension.get_benchmark_data_path()) == {0}
+
+
+def test_new_benchmark_iteration_directories_created(tmp_path, benchplot_user_config):
+    """
+    Every new parameterization gets its iteration directories ``[0, N)`` and
+    matched rows are extended to the new iteration count.
+    """
+    session = _plan_session(
+        benchplot_user_config, tmp_path, "s-upd-new-dirs", {"target": ["local"]}
+    )
+    # The existing row already has the iteration 0 directory from its run.
+    _write(
+        _benchmark_by_parameters(session, target="local").get_benchmark_data_path()
+        / "0"
+        / "results.txt",
+        "raw\n",
+    )
+
+    session.update(
+        make_pipeline({"target": ["local"], "arch": ["x86", "arm"]}, iterations=2)
+    )
+
+    matched = _benchmark_by_parameters(session, arch="x86")
+    new_row = _benchmark_by_parameters(session, arch="arm")
+    assert _iterations_present(matched.get_benchmark_data_path()) == {0, 1}
+    assert _iterations_present(new_row.get_benchmark_data_path()) == {0, 1}
+
+
+def test_generated_scripts_cleaned(tmp_path, benchplot_user_config):
+    """
+    Update removes the top-level and every per-benchmark runner script, including
+    orphaned ones, while matched raw data is retained and the forced contraction
+    deletes the orphaned benchmark directory.
+    """
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-scripts",
+        {"target": ["local"], "arch": ["x86", "arm"]},
+    )
+    kept = _benchmark_by_parameters(session, arch="x86")
+    dropped = _benchmark_by_parameters(session, arch="arm")
+    kept_dir = kept.get_benchmark_data_path()
+    dropped_dir = dropped.get_benchmark_data_path()
+    kept_data = _write(kept_dir / "0" / "results.txt", "keep\n")
+    kept_script = _write(kept_dir / session.workload_run_script, "#!/bin/sh\n")
+    dropped_data = _write(dropped_dir / "0" / "results.txt", "orphan\n")
+    dropped_script = _write(dropped_dir / session.workload_run_script, "#!/bin/sh\n")
+    top_script = _write(session.get_data_root_path() / "auto-run.sh", "#!/bin/sh\n")
+
+    session.update(make_pipeline({"target": ["local"], "arch": ["x86"]}), force=True)
+
+    assert {conf.parameters["arch"] for conf in session.config.configurations} == {
+        "x86"
+    }
+    assert not top_script.exists()
+    assert not kept_script.exists()
+    assert not dropped_script.exists()
+    assert kept_data.exists()
+    assert not dropped_dir.exists()
+    assert not dropped_data.exists()
+
+
+def test_retry_tolerates_partially_applied_layout(tmp_path, benchplot_user_config):
+    """
+    A retry after a partially applied update converges to the same manifest and
+    layout instead of trusting the interrupted state.
+    """
+    deploy = {"fetch": {"repo": _git_fetch("https://example.com/repo.git")}}
+    session = _plan_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-upd-retry",
+        {"target": ["local"]},
+        deploy=deploy,
+    )
+    pipeline = make_pipeline({"target": ["local"]}, deploy=deploy)
+
+    session.update(pipeline)
+    manifest_after = _manifest_bytes(session)
+    tree_after = _session_tree(session)
+
+    # Simulate an update interrupted after regenerating the staged artefacts but
+    # before committing the manifest.
+    deploy_root = session.get_deploy_root_path()
+    _write(deploy_root / "dist" / "img.tar.zst", "stale")
+    _write(deploy_root / "extra-files" / "service.conf", "stale")
+    _write(deploy_root / "cheribuild.json", '{"stale": true}\n')
+
+    session.update(pipeline)
+
+    assert _manifest_bytes(session) == manifest_after
+    assert _session_tree(session) == tree_after
+
+
+def test_session_uuid_and_name_preserved(tmp_path, benchplot_user_config):
+    """
+    The candidate session identity is discarded: the existing UUID and name are
+    kept both in memory and in the committed manifest.
+    """
+    session = _plan_session(
+        benchplot_user_config, tmp_path, "s-upd-identity", {"target": ["local"]}
+    )
+    session_uuid = session.uuid
+    session_name = session.name
+
+    session.update(make_pipeline({"target": ["local"]}, iterations=3))
+
+    assert session.uuid == session_uuid
+    assert session.name == session_name
+    manifest = _manifest_json(session)
+    assert manifest["uuid"] == str(session_uuid)
+    assert manifest["name"] == session_name

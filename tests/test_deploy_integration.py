@@ -10,7 +10,7 @@ import pytest
 
 from pycheribenchplot.core.config import BenchplotUserConfig, DeployManifest
 from pycheribenchplot.core.deploy import SessionDeployment
-from pycheribenchplot.core.session import SESSION_RUN_FILE, Session
+from pycheribenchplot.core.session import Session
 from .util.deploy import (
     create_mock_bsd_rootfs,
     extract_tar,
@@ -89,7 +89,7 @@ def test_deploy_end_to_end_local(
     assert isinstance(manifest, DeployManifest)
 
     # Pinned revisions persisted to session-run.json
-    raw = json.loads((session.session_root_path / SESSION_RUN_FILE).read_text())
+    raw = json.loads((session.session_root_path / session.session_manifest).read_text())
     assert raw["deploy"]["fetch"]["tagged"]["revision"] == sha1
     assert raw["deploy"]["fetch"]["helper"]["revision"] == helper_sha1
     assert raw["deploy"]["fetch"]["payload"]["digest"] == tar_digest
