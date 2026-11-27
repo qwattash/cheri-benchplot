@@ -452,6 +452,87 @@ def test_fetch_target_templated_fields():
     assert isinstance(templated_archive.digest, ConfigTemplateSpec)
 
 
+def test_fetch_target_use_worktree_git_target():
+    """Verify use_worktree is accepted on an ordinary git target and defaults to False."""
+    entry = FetchTargetConfig.schema().load(
+        {
+            "url": "https://github.com/CTSRD-CHERI/cheribuild.git",
+            "revision": "main",
+            "use_worktree": True,
+        }
+    )
+    assert entry.use_worktree is True
+
+    default_entry = FetchTargetConfig.schema().load(
+        {
+            "url": "https://github.com/CTSRD-CHERI/cheribuild.git",
+            "revision": "main",
+        }
+    )
+    assert default_entry.use_worktree is False
+
+
+def test_fetch_target_use_worktree_rejected_for_cheribuild_url():
+    """Verify use_worktree on a cheribuild:// URL points at an ordinary git fetch entry."""
+    with pytest.raises(
+        ValidationError,
+        match="specify the upstream git URL directly in an ordinary fetch entry",
+    ):
+        FetchTargetConfig.schema().load(
+            {
+                "url": "cheribuild://morello-llvm-native",
+                "revision": "main",
+                "use_worktree": True,
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_fetch",
+    [
+        {
+            "url": "https://example.com/src.tar.gz",
+            "digest": "sha256:deadbeef",
+            "use_worktree": True,
+        },
+        {
+            "url": "https://example.com/src.tar.gz",
+            "archive": True,
+            "digest": "sha256:deadbeef",
+            "use_worktree": True,
+        },
+    ],
+)
+def test_fetch_target_use_worktree_rejected_for_archive_digest(bad_fetch: dict):
+    """Verify use_worktree on archive/digest targets points at an ordinary git fetch entry."""
+    with pytest.raises(
+        ValidationError,
+        match="specify the upstream git URL directly in an ordinary fetch entry",
+    ):
+        FetchTargetConfig.schema().load(bad_fetch)
+
+
+def test_deploy_shared_repo_path_default():
+    """Verify deploy_shared_repo_path defaults to the shared-repo cache root."""
+    cfg = BenchplotUserConfig()
+    expected = Path("~/.cache/cheri-benchplot/shared-repos").expanduser()
+    assert cfg.deploy_shared_repo_path == expected
+    assert cfg.deploy_shared_repo_path.is_absolute()
+
+
+def test_deploy_shared_repo_path_overridable_without_existing_dir(
+    benchplot_user_config: BenchplotUserConfig, tmp_path: Path
+):
+    """Verify deploy_shared_repo_path is overridable and not existence-validated (lazy)."""
+    target = tmp_path / "absent-shared-repos"
+    assert not target.exists()
+    raw = BenchplotUserConfig.schema().dump(benchplot_user_config)
+    raw["deploy_shared_repo_path"] = str(target)
+    cfg = BenchplotUserConfig.schema().load(raw)
+    assert cfg.deploy_shared_repo_path == target
+    assert not cfg.deploy_shared_repo_path.exists()
+
+
 def test_command_hooks_phase_validation():
     """Verify ContainsOnly validation on global and per-dist command_hooks phases."""
     with pytest.raises(ValidationError):

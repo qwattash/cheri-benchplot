@@ -1262,6 +1262,11 @@ class BenchplotUserConfig(Config):
         desc="Source directory, the directory layout should match cheribuild.",
     )
 
+    deploy_shared_repo_path: ConfigPath = config_field(
+        Path("~/.cache/cheri-benchplot/shared-repos"),
+        desc="Root directory holding shared bare git repositories backing worktree deploy fetches; created lazily on first use.",
+    )
+
     openocd_path: ConfigPath = config_field(
         Path("/usr/bin/openocd"),
         desc="Path to openocd, will be inferred if missing (only relevant when running FPGA).",
@@ -1318,6 +1323,10 @@ class BenchplotUserConfig(Config):
         self.session_path = self.session_path.expanduser().absolute()
         if not self.session_path.is_dir():
             raise ValueError("Session path must be a directory")
+        # Not validated for existence: the shared repo root is created lazily on first use.
+        self.deploy_shared_repo_path = (
+            self.deploy_shared_repo_path.expanduser().absolute()
+        )
 
 
 @dc.dataclass
@@ -1488,6 +1497,11 @@ class FetchTargetConfig(Config):
         None,
         desc="Optional destination path relative to the session `deploy/` directory.",
     )
+    use_worktree: bool = config_field(
+        False,
+        desc="Materialize the fetched git repository as a detached worktree of a "
+        "shared bare repository instead of a full per-session clone.",
+    )
 
     @validates("url")
     def validate_url(self, value: str | ConfigTemplateSpec, **kwargs) -> None:
@@ -1548,8 +1562,14 @@ class FetchTargetConfig(Config):
         revision = data.get("revision")
         digest = data.get("digest")
         archive = data.get("archive", False) is True
+        use_worktree = data.get("use_worktree", False) is True
 
         if isinstance(url, str) and url.startswith("cheribuild://"):
+            if use_worktree:
+                raise ValidationError(
+                    "use_worktree is not supported for cheribuild:// fetch targets; "
+                    "specify the upstream git URL directly in an ordinary fetch entry instead."
+                )
             if archive:
                 raise ValidationError(
                     "cheribuild:// fetch target cannot set 'archive' to True."
@@ -1563,6 +1583,11 @@ class FetchTargetConfig(Config):
             return
 
         if archive or digest is not None:
+            if use_worktree:
+                raise ValidationError(
+                    "use_worktree is not supported for archive/digest fetch targets; "
+                    "specify the upstream git URL directly in an ordinary fetch entry instead."
+                )
             if not isinstance(raw_url, ConfigTemplateSpec) and not (
                 isinstance(url, str) and url.startswith(_FETCH_DOWNLOAD_URL_PREFIXES)
             ):
