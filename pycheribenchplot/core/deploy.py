@@ -52,6 +52,36 @@ def _is_git_sha(revision: str | None) -> bool:
     return revision is not None and _GIT_SHA_RE.fullmatch(revision) is not None
 
 
+_SSH_LIKE_URL_SCHEMES = ("http", "https", "ssh")
+
+
+def _shared_repo_id(url: str) -> Path:
+    """
+    Canonical shared bare repository id for a git fetch ``url``.
+
+    ``http`` / ``https`` / ``ssh`` URLs and scp-style ``git@host:path`` spellings
+    form one equivalence class so different keys or spellings of one repository
+    share a bare repo; every other scheme keeps a scheme-qualified first segment
+    so it cannot alias that class. The trailing ``.git`` is only a naming
+    convention; no other URL sanitization is applied.
+    """
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        # scp-style ssh spelling (`git@host:path`): the first colon after the
+        # host separates host from path.
+        host, colon, path = url.partition(":")
+        rest = f"{host}/{path}" if colon else host
+        scheme = "ssh"
+    host, slash, path = rest.partition("/")
+    if "@" in host:
+        host = host.rsplit("@", 1)[1]
+    rest = f"{host}/{path}" if slash else host
+    repo_id = rest if scheme in _SSH_LIKE_URL_SCHEMES else f"{scheme}/{rest}"
+    if not repo_id.endswith(".git"):
+        repo_id += ".git"
+    return Path(repo_id)
+
+
 def _parse_digest_spec(digest_spec: str) -> tuple[str, str]:
     algo, sep, expected_hex = digest_spec.partition(":")
     if sep != ":" or algo not in {"sha256", "sha512"} or not expected_hex:
@@ -316,6 +346,24 @@ class DeploymentContext:
         Concrete clone destination of an ordinary git fetch target.
         """
         return self.resolve_dest_path(target_cfg.dest, self.src_root / key)
+
+    def resolve_shared_repo_destination(self, url: str) -> Path:
+        """
+        Concrete shared bare repository of a worktree git fetch target.
+
+        The bare repo is identified by the fetch URL rather than the fetch key,
+        so different keys or spellings of one repository share it (see
+        :func:`_shared_repo_id`). The shared root lives outside the session, so
+        the URL-derived path must resolve inside it; a URL that would escape the
+        root is rejected.
+        """
+        root = self.session.user_config.deploy_shared_repo_path.resolve()
+        resolved = (root / _shared_repo_id(url)).resolve()
+        if not resolved.is_relative_to(root):
+            raise ConfigurationError(
+                f"Shared repository path derived from URL '{url}' escapes '{root}'"
+            )
+        return resolved
 
     def resolve_archive_destination(
         self, key: str, target_cfg: FetchTargetConfig
@@ -666,7 +714,7 @@ class DeploySourceFetcher:
             return
 
         need_clone = (
-            not (src_dir / ".git").exists()
+            not self._is_git_repository(src_dir)
             or self._resolve_git_commit(src_dir, target_cfg.revision) is None
         )
         if need_clone:
@@ -727,30 +775,226 @@ class DeploySourceFetcher:
         target_cfg.digest = f"{algo}:{actual_hex}"
 
     def _fetch_git_repo(self, key: str, target_cfg: FetchTargetConfig) -> None:
+        if target_cfg.use_worktree:
+            self._fetch_git_repo_worktree(key, target_cfg)
+            return
+
         repo_dir = self.context.resolve_git_destination(key, target_cfg)
+        repo_exists = self._is_git_repository(repo_dir)
+        if repo_exists:
+            # Check the origin before the cached-SHA skip: a repo at the right
+            # revision but with a different origin must never be accepted silently.
+            try:
+                self._require_matching_origin(key, repo_dir, target_cfg.url)
+            except RuntimeError as err:
+                self.logger.error("%s; run 'session clean --deploy' and re-deploy", err)
+                raise
         cached = self._check_cached_git_revision(key, target_cfg.revision, repo_dir)
         if cached is not None:
             target_cfg.revision = cached
             return
 
-        repo_dir.parent.mkdir(parents=True, exist_ok=True)
-        freshly_cloned = not (repo_dir / ".git").exists()
-        if freshly_cloned:
+        if not repo_exists:
             self.logger.info("Cloning '%s' (%s) into %s", key, target_cfg.url, repo_dir)
             self.context.run_git("clone", "--no-checkout", target_cfg.url, repo_dir)
-        else:
-            self.context.run_git(
-                "remote", "set-url", "origin", target_cfg.url, repo_dir=repo_dir
-            )
 
         target_cfg.revision = self._checkout_pinned_revision(
-            repo_dir, target_cfg.revision, force_fetch=self.force and not freshly_cloned
+            repo_dir, target_cfg.revision, force_fetch=self.force and repo_exists
+        )
+
+    def _fetch_git_repo_worktree(self, key: str, target_cfg: FetchTargetConfig) -> None:
+        checkout = self.context.resolve_git_destination(key, target_cfg)
+        bare = self.context.resolve_shared_repo_destination(target_cfg.url)
+
+        bare_exists = self._probe_is_bare_repository(bare)
+        if bare_exists is False:
+            raise RuntimeError(
+                f"Shared repository path {bare} for fetch source '{key}' is not "
+                "a bare repository"
+            )
+        if bare_exists is True:
+            # Check the origin before the cached-SHA skip, exactly as the clone
+            # flow does: a shared repo at the right revision but with a different
+            # origin must never be accepted silently.
+            try:
+                self._require_matching_origin(key, bare, target_cfg.url)
+            except RuntimeError as err:
+                self.logger.error(
+                    "%s; remove '%s' and re-run the deployment", err, bare
+                )
+                raise
+
+        cached = self._check_cached_git_revision(key, target_cfg.revision, checkout)
+        if cached is not None:
+            target_cfg.revision = cached
+            return
+
+        commit = self._ensure_shared_bare_revision(
+            key, bare, target_cfg, exists=bare_exists is True
+        )
+        try:
+            self._materialize_worktree_checkout(key, checkout, bare, commit)
+        except RuntimeError as err:
+            self.logger.error("%s; run 'session clean --deploy' and re-deploy", err)
+            raise
+
+        resolved = self._git_rev_parse(checkout, "HEAD")
+        if resolved is None:
+            raise RuntimeError(f"Failed to determine HEAD commit in {checkout}")
+        target_cfg.revision = resolved
+
+    def _ensure_shared_bare_revision(
+        self, key: str, bare: Path, target_cfg: FetchTargetConfig, exists: bool
+    ) -> str:
+        if not exists:
+            self.logger.info(
+                "Creating shared bare repository for '%s' at %s", key, bare
+            )
+            self.context.run_git("init", "--bare", bare)
+            self.context.run_git(
+                "remote", "add", "origin", target_cfg.url, repo_dir=bare
+            )
+        # A freshly created bare repo is necessarily empty, so fetch immediately
+        # instead of probing an empty object store.
+        return self._resolve_pinned_commit(
+            bare, target_cfg.revision, force_fetch=self.force or not exists
+        )
+
+    def _materialize_worktree_checkout(
+        self, key: str, checkout: Path, bare: Path, commit: str
+    ) -> None:
+        git_dir = self._probe_git_dir(checkout)
+        if git_dir is None:
+            # No repository at the checkout path (missing or an unknown leftover
+            # git will reject): prune stale admin metadata, then add the worktree.
+            self._add_worktree_checkout(key, checkout, bare, commit)
+            return
+
+        common_dir = self._probe_git_common_dir(checkout)
+        if common_dir is None:
+            detail = "it is not a git repository"
+        elif git_dir.resolve() == common_dir.resolve():
+            detail = "it is a full clone"
+        elif common_dir.resolve() == bare.resolve():
+            detail = None
+        else:
+            detail = "it is a foreign worktree"
+
+        if detail is None:
+            self.context.run_git("checkout", "--detach", commit, repo_dir=checkout)
+            return
+
+        raise RuntimeError(
+            f"Cannot materialize worktree fetch source '{key}' at {checkout}: "
+            f"{detail}; expected a worktree of shared repository {bare}"
+        )
+
+    def _add_worktree_checkout(
+        self, key: str, checkout: Path, bare: Path, commit: str
+    ) -> None:
+        # Stale worktree admin entries from rmtree'd sessions are pruned before
+        # the add; the prune is a cheap no-op on a clean repo.
+        self.context.run_git("worktree", "prune", repo_dir=bare)
+        try:
+            self.context.run_git(
+                "worktree", "add", "--detach", checkout, commit, repo_dir=bare
+            )
+            return
+        except subprocess.CalledProcessError as err:
+            self.logger.error(
+                "Failed to create worktree '%s' at %s (%s); "
+                "pruning stale metadata and retrying",
+                key,
+                checkout,
+                err,
+            )
+            self.context.run_git("worktree", "prune", repo_dir=bare)
+            self.context.run_git(
+                "worktree", "add", "--detach", checkout, commit, repo_dir=bare
+            )
+
+    def _probe_git_dir(self, repo_dir: Path) -> Path | None:
+        """
+        Absolute git directory of the repository at ``repo_dir`` via git
+        plumbing, or None when it is not a git repository.
+        """
+        res = self.context.run_git(
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            repo_dir=repo_dir,
+            check=False,
+            capture_output=True,
+        )
+        if res.returncode != 0:
+            return None
+        value = res.stdout.strip()
+        return Path(value) if value else None
+
+    def _probe_git_common_dir(self, repo_dir: Path) -> Path | None:
+        """
+        Absolute common git directory of the repository at ``repo_dir`` (the
+        main repository for a linked worktree), or None when it is not a git
+        repository.
+        """
+        res = self.context.run_git(
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+            repo_dir=repo_dir,
+            check=False,
+            capture_output=True,
+        )
+        if res.returncode != 0:
+            return None
+        value = res.stdout.strip()
+        return Path(value) if value else None
+
+    def _is_git_repository(self, repo_dir: Path) -> bool:
+        return self._probe_git_dir(repo_dir) is not None
+
+    def _probe_is_bare_repository(self, repo_dir: Path) -> bool | None:
+        """
+        Whether ``repo_dir`` is a bare repository via git plumbing, or None when
+        it is not a git repository at all.
+        """
+        res = self.context.run_git(
+            "rev-parse",
+            "--is-bare-repository",
+            repo_dir=repo_dir,
+            check=False,
+            capture_output=True,
+        )
+        if res.returncode != 0:
+            return None
+        return res.stdout.strip() == "true"
+
+    def _require_matching_origin(self, key: str, repo_dir: Path, url: str) -> None:
+        res = self.context.run_git(
+            "remote",
+            "get-url",
+            "origin",
+            repo_dir=repo_dir,
+            check=False,
+            capture_output=True,
+        )
+        origin = res.stdout.strip() if res.returncode == 0 else ""
+        if origin == url:
+            return
+        existing = f"origin '{origin}'" if origin else "no origin remote"
+        raise RuntimeError(
+            f"Origin mismatch for fetch source '{key}' at {repo_dir}: "
+            f"{existing}, expected '{url}'"
         )
 
     def _check_cached_git_revision(
         self, key: str, revision: str | None, repo_dir: Path
     ) -> str | None:
-        if self.force or not _is_git_sha(revision) or not (repo_dir / ".git").exists():
+        if (
+            self.force
+            or not _is_git_sha(revision)
+            or not self._is_git_repository(repo_dir)
+        ):
             return None
         head_sha = self._git_rev_parse(repo_dir, "HEAD")
         if head_sha is not None and head_sha.lower() == revision.lower():
@@ -789,7 +1033,7 @@ class DeploySourceFetcher:
         )
         return res.returncode == 0 and res.stdout.strip() == "true"
 
-    def _checkout_pinned_revision(
+    def _resolve_pinned_commit(
         self, repo_dir: Path, revision: str, force_fetch: bool
     ) -> str:
         if force_fetch:
@@ -816,7 +1060,12 @@ class DeploySourceFetcher:
             raise RuntimeError(
                 f"Failed to resolve git revision '{revision}' in {repo_dir}"
             )
+        return commit
 
+    def _checkout_pinned_revision(
+        self, repo_dir: Path, revision: str, force_fetch: bool
+    ) -> str:
+        commit = self._resolve_pinned_commit(repo_dir, revision, force_fetch)
         self.context.run_git("checkout", "--detach", commit, repo_dir=repo_dir)
         resolved = self._git_rev_parse(repo_dir, "HEAD")
         if resolved is None:

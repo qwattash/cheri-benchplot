@@ -3,6 +3,7 @@ Shared helpers for deployment tests: fakes for external tools (git, bsdtar),
 local fixture builders (git repos, archives, mock rootfs), and assertion helpers.
 """
 
+import dataclasses as dc
 import hashlib
 import stat
 import subprocess
@@ -13,17 +14,102 @@ from pycheribenchplot.core.config import BenchplotUserConfig, PipelineConfig
 from pycheribenchplot.core.session import Session
 
 
+@dc.dataclass
+class _RepoState:
+    """In-memory git repository state modelled by :class:`FakeGit`."""
+
+    kind: str
+    git_dir: Path
+    common_dir: Path
+    origin: str | None = None
+    head: str | None = None
+
+
+def _norm(path: Path) -> Path:
+    return Path(path).resolve()
+
+
 class FakeGit:
     """
-    Callable stand-in for :meth:`DeploymentContext.run_git` backed by an
-    in-memory ref -> SHA table. Records every invocation in ``calls`` as
-    ``(repo_dir, args)`` tuples.
+    Pure in-memory stand-in for :meth:`DeploymentContext.run_git`.
+
+    Repository state lives in a registry keyed by path (see ``repos``) plus a
+    global ref -> SHA table. State is either supplied by the tests through
+    ``register_bare`` / ``register_clone`` / ``register_worktree`` (to simulate
+    state left by a previous deploy run) or mutated by the ``clone``, ``init``,
+    ``remote add``, ``checkout`` and ``worktree add`` operations.
+
+    The ``rev-parse --git-dir`` / ``--git-common-dir`` / ``--is-bare-repository``
+    probes are answered from the registry; an unregistered path returns rc 128
+    (not a repository), matching real git. ``remote get-url origin`` reads the
+    recorded origin and ``remote set-url`` is unimplemented so it fails loudly.
+    No filesystem side effects are ever performed.
+
+    Register state when a test exercises a second deploy pass or otherwise
+    pre-existing repositories; a fresh first pass needs no registration because
+    the operations above populate the registry as they go.
+
+    Records every invocation in ``calls`` as ``(repo_dir, args)`` tuples.
     """
 
-    def __init__(self, refs: dict[str, str] | None = None, head: str | None = None):
+    def __init__(
+        self,
+        refs: dict[str, str] | None = None,
+        head: str | None = None,
+        fail_once: set[str] | None = None,
+    ):
         self.refs = dict(refs or {})
         self.head = head
+        self.fail_once = set(fail_once or ())
+        self.repos: dict[Path, _RepoState] = {}
         self.calls: list[tuple[Path | None, tuple[str, ...]]] = []
+
+    # -- in-memory repository registry -------------------------------------
+
+    def register_bare(
+        self, path: Path, origin: str | None = None, head: str | None = None
+    ) -> None:
+        self._register(path, "bare", Path(path), Path(path), origin, head)
+
+    def register_clone(
+        self, path: Path, origin: str | None = None, head: str | None = None
+    ) -> None:
+        git_dir = Path(path) / ".git"
+        self._register(path, "clone", git_dir, git_dir, origin, head)
+
+    def register_worktree(
+        self, path: Path, bare: Path, head: str | None = None
+    ) -> None:
+        git_dir = Path(bare) / "worktrees" / Path(path).name
+        self._register(path, "worktree", git_dir, Path(bare), None, head)
+
+    def repo_kind(self, path: Path) -> str | None:
+        state = self._lookup(path)
+        return state.kind if state is not None else None
+
+    def _register(
+        self,
+        path: Path,
+        kind: str,
+        git_dir: Path,
+        common_dir: Path,
+        origin: str | None,
+        head: str | None,
+    ) -> None:
+        self.repos[_norm(path)] = _RepoState(
+            kind=kind,
+            git_dir=git_dir,
+            common_dir=common_dir,
+            origin=origin,
+            head=head,
+        )
+
+    def _lookup(self, path: Path | None) -> _RepoState | None:
+        if path is None:
+            return None
+        return self.repos.get(_norm(path))
+
+    # -- callable ----------------------------------------------------------
 
     def __call__(
         self,
@@ -34,29 +120,115 @@ class FakeGit:
     ) -> subprocess.CompletedProcess:
         str_args = tuple(str(a) for a in args)
         self.calls.append((repo_dir, str_args))
+        fail_key = self._fail_key(str_args)
+        if fail_key in self.fail_once:
+            # One-shot failure injection: a real git failure raises when
+            # run through ``check=True``, which is what the retry paths catch.
+            self.fail_once.discard(fail_key)
+            return self._fail(str_args, check)
         op = str_args[0]
         if op == "clone":
-            # Mark the repository as existing on disk for .git checks
-            (Path(str_args[-1]) / ".git").mkdir(parents=True, exist_ok=True)
+            # ``git clone --no-checkout <url> <dir>``: register the clone (no
+            # filesystem side effects).
+            self.register_clone(Path(str_args[-1]), origin=str_args[-2])
             return self._completed(str_args, 0)
-        if op in ("remote", "fetch"):
+        if op == "init":
+            # ``git init --bare <path>``: register the bare repository.
+            self.register_bare(Path(str_args[-1]))
             return self._completed(str_args, 0)
+        if op == "remote":
+            return self._remote(str_args, repo_dir)
+        if op == "fetch":
+            return self._completed(str_args, 0)
+        if op == "worktree":
+            return self._worktree(str_args, repo_dir)
         if op == "checkout":
-            self.head = self._resolve(str_args[-1]) or str_args[-1]
+            sha = self._resolve(str_args[-1], repo_dir) or str_args[-1]
+            self._set_head(repo_dir, sha)
             return self._completed(str_args, 0)
         if op == "rev-parse":
-            ref = str_args[-1]
-            if ref == "--is-shallow-repository":
-                return self._completed(str_args, 0, "false\n")
-            sha = self._resolve(ref)
-            if sha is None:
-                return self._completed(str_args, 128)
-            return self._completed(str_args, 0, f"{sha}\n")
+            return self._rev_parse(str_args, repo_dir)
         raise AssertionError(f"FakeGit does not implement 'git {op}'")
 
-    def _resolve(self, ref: str) -> str | None:
+    @staticmethod
+    def _fail_key(str_args: tuple[str, ...]) -> str:
+        if str_args[0] == "worktree" and len(str_args) > 1:
+            return f"worktree {str_args[1]}"
+        return str_args[0]
+
+    def _fail(
+        self, str_args: tuple[str, ...], check: bool
+    ) -> subprocess.CompletedProcess:
+        completed = self._completed(str_args, 1)
+        if check:
+            raise subprocess.CalledProcessError(1, ["git", *str_args])
+        return completed
+
+    def _remote(
+        self, str_args: tuple[str, ...], repo_dir: Path | None
+    ) -> subprocess.CompletedProcess:
+        if str_args[1:] == ("get-url", "origin"):
+            state = self._lookup(repo_dir)
+            if state is None or state.origin is None:
+                # Mirrors real git on a repository without an origin remote.
+                return self._completed(str_args, 1)
+            return self._completed(str_args, 0, f"{state.origin}\n")
+        if str_args[1:2] == ("add",) and repo_dir is not None:
+            state = self._lookup(repo_dir)
+            if state is None:
+                raise AssertionError(
+                    f"FakeGit cannot add a remote to unregistered repo {repo_dir}"
+                )
+            state.origin = str_args[-1]
+            return self._completed(str_args, 0)
+        raise AssertionError(f"FakeGit does not implement 'git {' '.join(str_args)}'")
+
+    def _worktree(
+        self, str_args: tuple[str, ...], repo_dir: Path | None
+    ) -> subprocess.CompletedProcess:
+        sub = str_args[1]
+        if sub == "prune":
+            return self._completed(str_args, 0)
+        if sub == "add":
+            # ``git worktree add --detach <path> <commit>``: register the linked
+            # worktree against the bare repo (no filesystem side effects).
+            checkout = Path(str_args[-2])
+            self.register_worktree(checkout, Path(repo_dir), head=str_args[-1])
+            return self._completed(str_args, 0)
+        raise AssertionError(f"FakeGit does not implement 'git {' '.join(str_args)}'")
+
+    def _rev_parse(
+        self, str_args: tuple[str, ...], repo_dir: Path | None
+    ) -> subprocess.CompletedProcess:
+        if "--is-shallow-repository" in str_args:
+            return self._completed(str_args, 0, "false\n")
+        if "--is-bare-repository" in str_args:
+            state = self._lookup(repo_dir)
+            if state is None:
+                return self._completed(str_args, 128)
+            value = "true" if state.kind == "bare" else "false"
+            return self._completed(str_args, 0, f"{value}\n")
+        if "--git-common-dir" in str_args:
+            state = self._lookup(repo_dir)
+            if state is None:
+                return self._completed(str_args, 128)
+            return self._completed(str_args, 0, f"{state.common_dir}\n")
+        if "--git-dir" in str_args:
+            state = self._lookup(repo_dir)
+            if state is None:
+                return self._completed(str_args, 128)
+            return self._completed(str_args, 0, f"{state.git_dir}\n")
+        sha = self._resolve(str_args[-1], repo_dir)
+        if sha is None:
+            return self._completed(str_args, 128)
+        return self._completed(str_args, 0, f"{sha}\n")
+
+    def _resolve(self, ref: str, repo_dir: Path | None = None) -> str | None:
         ref = ref.removesuffix("^{commit}").removeprefix("origin/")
         if ref == "HEAD":
+            state = self._lookup(repo_dir)
+            if state is not None and state.head is not None:
+                return state.head
             return self.head
         if ref in self.refs:
             return self.refs[ref]
@@ -64,6 +236,12 @@ class FakeGit:
             # Full commit SHAs resolve to themselves
             return ref
         return None
+
+    def _set_head(self, repo_dir: Path | None, sha: str) -> None:
+        self.head = sha
+        state = self._lookup(repo_dir)
+        if state is not None:
+            state.head = sha
 
     @staticmethod
     def _completed(args, returncode: int, stdout: str = ""):

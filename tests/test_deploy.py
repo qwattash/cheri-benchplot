@@ -6,6 +6,7 @@ integration. External tools (git, cheribuild, downloads) are mocked.
 import hashlib
 import io
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -211,7 +212,7 @@ def test_fetch_git_clone_by_tag_and_pin(
     ]
     assert ("checkout", "--detach", SHA1) in [args for _, args in fake_git.calls]
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
-    assert (repo_dir / ".git").is_dir()
+    assert fake_git.repo_kind(repo_dir) == "clone"
 
     saved = SessionRunConfig.load_json(
         session.session_root_path / session.session_manifest
@@ -245,7 +246,7 @@ def test_fetch_git_dest_redirect(
     manifest = SessionDeployment(session).deploy()
 
     custom_dir = session.get_deploy_root_path() / "src" / "custom-pinned"
-    assert (custom_dir / ".git").is_dir()
+    assert fake_git.repo_kind(custom_dir) == "clone"
     clone_call = next(c for c in fake_git.calls if c[1][0] == "clone")
     assert Path(clone_call[1][-1]) == custom_dir
     assert manifest.fetch["repo"].dest == Path("src/custom-pinned")
@@ -256,24 +257,24 @@ def test_fetch_git_cached_head_skips_clone(
 ):
     """
     When the manifest already pins a full SHA and the local checkout matches,
-    no clone/fetch/checkout commands are issued.
+    no clone/fetch/checkout commands are issued, but the origin is still checked.
     """
+    url = "https://example.com/repo.git"
     session = make_deploy_session(
         benchplot_user_config,
         tmp_path,
         "s-cached",
-        deploy={
-            "fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}
-        },
+        deploy={"fetch": {"repo": {"url": url, "revision": SHA1}}},
     )
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
-    (repo_dir / ".git").mkdir(parents=True)
-    fake_git = FakeGit(head=SHA1)
+    fake_git = FakeGit()
+    fake_git.register_clone(repo_dir, origin=url, head=SHA1)
     mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
     assert manifest.fetch["repo"].revision == SHA1
+    assert ("remote", "get-url", "origin") in [args for _, args in fake_git.calls]
     assert "clone" not in fake_git.ops()
     assert "fetch" not in fake_git.ops()
     assert "checkout" not in fake_git.ops()
@@ -285,15 +286,12 @@ def test_fetch_git_force_refetches_moved_tag(
     """
     With force=True, a tag that moved upstream is re-resolved and checked out.
     """
+    url = "https://example.com/repo.git"
     session = make_deploy_session(
         benchplot_user_config,
         tmp_path,
         "s-force",
-        deploy={
-            "fetch": {
-                "repo": {"url": "https://example.com/repo.git", "revision": "v1.0.0"}
-            }
-        },
+        deploy={"fetch": {"repo": {"url": url, "revision": "v1.0.0"}}},
     )
     mocker.patch.object(
         DeploymentContext, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
@@ -301,15 +299,79 @@ def test_fetch_git_force_refetches_moved_tag(
     manifest = SessionDeployment(session).deploy()
     assert manifest.fetch["repo"].revision == SHA1
 
-    # Tag moved upstream: re-resolve with force=True
+    # Tag moved upstream: re-resolve with force=True. The existing clone's origin
+    # is re-checked before the fetch; the clone state is registered explicitly on
+    # the second double rather than relying on pass-1 side effects.
     manifest.fetch["repo"].revision = "v1.0.0"
+    repo_dir = session.get_deploy_root_path() / "src" / "repo"
     moved_git = FakeGit(refs={"v1.0.0": SHA2}, head=SHA1)
+    moved_git.register_clone(repo_dir, origin=url)
     mocker.patch.object(DeploymentContext, "run_git", side_effect=moved_git)
     forced = SessionDeployment(session, force=True).deploy()
 
     assert forced.fetch["repo"].revision == SHA2
+    assert ("remote", "get-url", "origin") in [args for _, args in moved_git.calls]
     assert "fetch" in moved_git.ops()
     assert ("checkout", "--detach", SHA2) in [args for _, args in moved_git.calls]
+
+
+def test_fetch_git_origin_mismatch_raises(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A pre-existing clone whose origin differs from the configured URL is rejected
+    rather than silently re-remoted. The exception names the key and both URLs and
+    carries no remedy.
+    """
+    url = "https://example.com/repo.git"
+    other_url = "https://other.example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-origin-mismatch",
+        deploy={"fetch": {"repo": {"url": url, "revision": SHA1}}},
+    )
+    repo_dir = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit()
+    fake_git.register_clone(repo_dir, origin=other_url, head=SHA1)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        SessionDeployment(session).deploy()
+
+    message = str(excinfo.value)
+    assert "repo" in message
+    assert other_url in message
+    assert url in message
+    assert "session clean --deploy" not in message
+    assert all(args[:2] != ("remote", "set-url") for _, args in fake_git.calls)
+
+
+def test_fetch_git_matching_origin_proceeds(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A pre-existing clone whose origin matches the configured URL proceeds with
+    the normal fetch/checkout path.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-origin-match",
+        deploy={"fetch": {"repo": {"url": url, "revision": SHA1}}},
+    )
+    repo_dir = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit()
+    fake_git.register_clone(repo_dir, origin=url, head=SHA2)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    assert manifest.fetch["repo"].revision == SHA1
+    assert ("remote", "get-url", "origin") in [args for _, args in fake_git.calls]
+    assert "clone" not in fake_git.ops()
+    assert ("checkout", "--detach", SHA1) in [args for _, args in fake_git.calls]
 
 
 def test_fetch_git_unresolvable_revision_raises(
@@ -328,6 +390,527 @@ def test_fetch_git_unresolvable_revision_raises(
     mocker.patch.object(DeploymentContext, "run_git", side_effect=FakeGit())
     with pytest.raises(RuntimeError, match="Failed to resolve git revision"):
         SessionDeployment(session).deploy()
+
+
+# ---------------------------------------------------------------------------
+# Fetch phase: worktree-backed shared bare repositories
+# ---------------------------------------------------------------------------
+
+
+def _calls_for(fake_git: FakeGit, repo_dir: Path) -> list[tuple[str, ...]]:
+    target = repo_dir.resolve()
+    result = []
+    for rd, args in fake_git.calls:
+        if rd is not None and rd.resolve() == target:
+            result.append(args)
+    return result
+
+
+def _op_args(fake_git: FakeGit) -> list[tuple[str, ...]]:
+    return [args for _, args in fake_git.calls]
+
+
+def test_resolve_shared_repo_destination_url_spelling_equivalence(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig
+):
+    """
+    http, https, ssh, and scp-style spellings of one repository map to the same
+    URL-derived shared bare repository path.
+    """
+    session = make_deploy_session(benchplot_user_config, tmp_path, "s-shared-url", None)
+    context = DeploymentContext.from_session(session)
+    root = benchplot_user_config.deploy_shared_repo_path.resolve()
+    expected = root / "github.com" / "foo" / "bar.git"
+
+    spellings = (
+        "https://github.com/foo/bar",
+        "http://github.com/foo/bar",
+        "ssh://git@github.com/foo/bar",
+        "git@github.com:foo/bar",
+    )
+    for url in spellings:
+        assert context.resolve_shared_repo_destination(url) == expected
+
+
+def test_resolve_shared_repo_destination_other_schemes_are_qualified(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig
+):
+    """
+    git:// and file:// URLs keep a scheme-qualified repo id so they cannot alias
+    the normalized http/ssh class.
+    """
+    session = make_deploy_session(
+        benchplot_user_config, tmp_path, "s-shared-scheme", None
+    )
+    context = DeploymentContext.from_session(session)
+    root = benchplot_user_config.deploy_shared_repo_path.resolve()
+    normalized = root / "github.com" / "foo" / "bar.git"
+
+    git_url = context.resolve_shared_repo_destination("git://github.com/foo/bar")
+    file_url = context.resolve_shared_repo_destination("file:///srv/git/foo/bar")
+
+    assert git_url == root / "git" / "github.com" / "foo" / "bar.git"
+    assert file_url == root / "file" / "srv" / "git" / "foo" / "bar.git"
+    assert git_url != normalized
+    assert file_url != normalized
+
+
+def test_resolve_shared_repo_destination_appends_git_suffix(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig
+):
+    """
+    A URL without a ``.git`` suffix gets it appended (naming convention only).
+    """
+    session = make_deploy_session(
+        benchplot_user_config, tmp_path, "s-shared-suffix", None
+    )
+    context = DeploymentContext.from_session(session)
+    root = benchplot_user_config.deploy_shared_repo_path.resolve()
+    expected = root / "example.com" / "repo.git"
+
+    assert (
+        context.resolve_shared_repo_destination("https://example.com/repo") == expected
+    )
+    assert (
+        context.resolve_shared_repo_destination("https://example.com/repo.git")
+        == expected
+    )
+
+
+def test_resolve_shared_repo_destination_rejects_escaping_url(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig
+):
+    """
+    A traversal-bearing URL whose repo id would resolve outside the shared root
+    is rejected by the containment gate.
+    """
+    session = make_deploy_session(
+        benchplot_user_config, tmp_path, "s-shared-escape", None
+    )
+    context = DeploymentContext.from_session(session)
+
+    with pytest.raises(ConfigurationError, match="escapes"):
+        context.resolve_shared_repo_destination("https://example.com/../../evil")
+
+
+def test_fetch_git_worktree_fresh_checkout(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A fresh worktree fetch initializes a shared bare repo, records the origin,
+    fetches into it, and materializes a detached worktree instead of a clone.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-fresh",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": "v1.0.0", "use_worktree": True}}
+        },
+    )
+    fake_git = FakeGit(refs={"v1.0.0": SHA1})
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    assert manifest.fetch["repo"].revision == SHA1
+    assert ("init", "--bare", str(bare)) in _op_args(fake_git)
+    assert ("remote", "add", "origin", url) in _calls_for(fake_git, bare)
+    assert ("fetch", "--all", "--tags", "--force", "--prune") in _calls_for(
+        fake_git, bare
+    )
+    assert ("worktree", "add", "--detach", str(checkout), SHA1) in _calls_for(
+        fake_git, bare
+    )
+    assert "clone" not in fake_git.ops()
+    assert fake_git.repo_kind(checkout) == "worktree"
+
+    saved = SessionRunConfig.load_json(
+        session.session_root_path / session.session_manifest
+    )
+    assert saved.deploy.fetch["repo"].revision == SHA1
+
+
+def test_fetch_git_worktree_same_url_two_keys_share_bare_repo(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    Two fetch keys pointing at the same URL share one bare repo (URL-derived
+    identity) while materializing two distinct worktrees.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-dedup",
+        deploy={
+            "fetch": {
+                "a": {"url": url, "revision": SHA1, "use_worktree": True},
+                "b": {"url": url, "revision": SHA1, "use_worktree": True},
+            }
+        },
+    )
+    fake_git = FakeGit()
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout_a = session.get_deploy_root_path() / "src" / "a"
+    checkout_b = session.get_deploy_root_path() / "src" / "b"
+    assert manifest.fetch["a"].revision == SHA1
+    assert manifest.fetch["b"].revision == SHA1
+    assert _op_args(fake_git).count(("init", "--bare", str(bare))) == 1
+    bare_calls = _calls_for(fake_git, bare)
+    assert bare_calls.count(("worktree", "add", "--detach", str(checkout_a), SHA1)) == 1
+    assert bare_calls.count(("worktree", "add", "--detach", str(checkout_b), SHA1)) == 1
+    assert fake_git.repo_kind(checkout_a) == "worktree"
+    assert fake_git.repo_kind(checkout_b) == "worktree"
+
+
+def test_fetch_git_worktree_dest_override(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A worktree fetch with a dest override materializes at the custom
+    destination while its bare repo stays ``<key>.git`` under the shared root.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-dest",
+        deploy={
+            "fetch": {
+                "repo": {
+                    "url": url,
+                    "revision": SHA1,
+                    "use_worktree": True,
+                    "dest": "src/custom-pinned",
+                }
+            }
+        },
+    )
+    fake_git = FakeGit()
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "custom-pinned"
+    assert ("worktree", "add", "--detach", str(checkout), SHA1) in _calls_for(
+        fake_git, bare
+    )
+    assert fake_git.repo_kind(checkout) == "worktree"
+    assert fake_git.repo_kind(session.get_deploy_root_path() / "src" / "repo") is None
+    assert manifest.fetch["repo"].revision == SHA1
+    assert manifest.fetch["repo"].dest == Path("src/custom-pinned")
+
+
+def test_fetch_git_worktree_repin_existing(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    Re-pinning a worktree at a different revision reuses it via
+    ``checkout --detach`` instead of adding a second worktree, and the origin
+    is still checked.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-repin",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": "v1.0.0", "use_worktree": True}}
+        },
+    )
+    mocker.patch.object(
+        DeploymentContext, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
+    )
+    manifest = SessionDeployment(session).deploy()
+    assert manifest.fetch["repo"].revision == SHA1
+
+    manifest.fetch["repo"].revision = "v2.0.0"
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    repin_git = FakeGit(refs={"v2.0.0": SHA2})
+    repin_git.register_bare(bare, origin=url)
+    repin_git.register_worktree(checkout, bare, head=SHA1)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=repin_git)
+    repinned = SessionDeployment(session).deploy()
+
+    assert repinned.fetch["repo"].revision == SHA2
+    assert ("remote", "get-url", "origin") in _calls_for(repin_git, bare)
+    assert ("checkout", "--detach", SHA2) in _calls_for(repin_git, checkout)
+    assert not any(args[:2] == ("worktree", "add") for args in _op_args(repin_git))
+
+
+def test_fetch_git_worktree_cached_skip(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A worktree already at the pinned SHA skips fetch and checkout, but the
+    shared repo origin is still checked.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-cached",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": SHA1, "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit()
+    fake_git.register_bare(bare, origin=url)
+    fake_git.register_worktree(checkout, bare, head=SHA1)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    assert manifest.fetch["repo"].revision == SHA1
+    assert ("remote", "get-url", "origin") in _calls_for(fake_git, bare)
+    assert "fetch" not in fake_git.ops()
+    assert "checkout" not in fake_git.ops()
+    assert not any(args[:2] == ("worktree", "add") for args in _op_args(fake_git))
+
+
+def test_fetch_git_worktree_origin_mismatch(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A shared bare repo whose origin differs is rejected before any mutation;
+    the exception names the key and both URLs and carries no remedy.
+    """
+    url = "https://example.com/repo.git"
+    other_url = "https://other.example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-origin",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": SHA1, "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    fake_git = FakeGit()
+    fake_git.register_bare(bare, origin=other_url)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        SessionDeployment(session).deploy()
+
+    message = str(excinfo.value)
+    assert "repo" in message
+    assert other_url in message
+    assert url in message
+    assert "session clean" not in message
+    assert "fetch" not in fake_git.ops()
+    assert not any(args[:2] == ("worktree", "add") for args in _op_args(fake_git))
+
+
+def test_fetch_git_worktree_unresolvable_revision(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-unresolvable",
+        deploy={
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": "v9.9.9",
+                    "use_worktree": True,
+                }
+            }
+        },
+    )
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=FakeGit())
+
+    with pytest.raises(RuntimeError, match="Failed to resolve git revision"):
+        SessionDeployment(session).deploy()
+
+
+def test_fetch_git_worktree_force_refetches(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    With force=True the shared bare repo is re-fetched and the existing
+    worktree re-checked-out at the re-resolved revision.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-force",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": "v1.0.0", "use_worktree": True}}
+        },
+    )
+    mocker.patch.object(
+        DeploymentContext, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
+    )
+    manifest = SessionDeployment(session).deploy()
+    assert manifest.fetch["repo"].revision == SHA1
+
+    manifest.fetch["repo"].revision = "v1.0.0"
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    moved_git = FakeGit(refs={"v1.0.0": SHA2})
+    moved_git.register_bare(bare, origin=url)
+    moved_git.register_worktree(checkout, bare, head=SHA1)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=moved_git)
+    forced = SessionDeployment(session, force=True).deploy()
+
+    assert forced.fetch["repo"].revision == SHA2
+    assert ("fetch", "--all", "--tags", "--force", "--prune") in _calls_for(
+        moved_git, bare
+    )
+    assert ("checkout", "--detach", SHA2) in _calls_for(moved_git, checkout)
+
+
+# ---------------------------------------------------------------------------
+# Fetch phase: worktree conflict and failure handling
+# ---------------------------------------------------------------------------
+
+
+def test_fetch_git_worktree_full_clone_conflict(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A full clone at the checkout path is never deleted or modified: the fetch
+    fails and the exception carries no remedy.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-clone",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": SHA1, "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit()
+    fake_git.register_bare(bare, origin=url)
+    fake_git.register_clone(checkout, origin=url)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        SessionDeployment(session).deploy()
+
+    message = str(excinfo.value)
+    assert "repo" in message
+    assert str(checkout) in message
+    assert "full clone" in message
+    assert "session clean --deploy" not in message
+    assert fake_git.repo_kind(checkout) == "clone"
+    assert not any(args[:2] == ("worktree", "add") for args in _op_args(fake_git))
+
+
+def test_fetch_git_worktree_foreign_conflict(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A worktree pointing at a different repository is refused and left intact.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-foreign",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": "v1.0.0", "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    other_bare = (
+        benchplot_user_config.deploy_shared_repo_path / "other.example.com" / "repo.git"
+    )
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit(refs={"v1.0.0": SHA1})
+    fake_git.register_bare(bare, origin=url)
+    fake_git.register_worktree(checkout, other_bare, head=SHA1)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        SessionDeployment(session).deploy()
+
+    message = str(excinfo.value)
+    assert "repo" in message
+    assert str(checkout) in message
+    assert "foreign worktree" in message
+    assert fake_git.repo_kind(checkout) == "worktree"
+
+
+def test_fetch_git_worktree_dirty_checkout_surfaces(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A failing ``checkout --detach`` surfaces the git error without any
+    destructive recovery operation.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-dirty",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": "v1.0.0", "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit(refs={"v1.0.0": SHA1}, fail_once={"checkout"})
+    fake_git.register_bare(bare, origin=url)
+    fake_git.register_worktree(checkout, bare, head=SHA1)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        SessionDeployment(session).deploy()
+
+    for _, args in fake_git.calls:
+        assert args[:2] != ("checkout", "-f")
+        assert args[0] != "reset"
+        assert args[0] != "clean"
+
+
+def test_fetch_git_worktree_add_retries_after_prune(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A stale-metadata ``worktree add`` failure is followed by a prune and a
+    successful retry.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-retry",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": SHA1, "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    fake_git = FakeGit(fail_once={"worktree add"})
+    fake_git.register_bare(bare, origin=url)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    assert manifest.fetch["repo"].revision == SHA1
+    bare_calls = _calls_for(fake_git, bare)
+    assert bare_calls.count(("worktree", "prune")) == 2
+    assert bare_calls.count(("worktree", "add", "--detach", str(checkout), SHA1)) == 2
+    assert fake_git.repo_kind(checkout) == "worktree"
 
 
 # ---------------------------------------------------------------------------
@@ -633,8 +1216,8 @@ def test_cheribuild_url_fetch_existing_checkout(
         },
     )
     llvm_src = tmp_path / "cb-src" / "morello-llvm-project"
-    (llvm_src / ".git").mkdir(parents=True)
     fake_git = FakeGit(refs={"v1.0.0": SHA2})
+    fake_git.register_clone(llvm_src)
     mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
     cb_mock = mocker.patch.object(DeploymentContext, "run_cheribuild")
     mocker.patch.object(
@@ -665,8 +1248,8 @@ def test_cheribuild_url_fetch_cached(
         },
     )
     llvm_src = tmp_path / "cb-src" / "morello-llvm-project"
-    (llvm_src / ".git").mkdir(parents=True)
-    fake_git = FakeGit(head=SHA2)
+    fake_git = FakeGit()
+    fake_git.register_clone(llvm_src, head=SHA2)
     mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
     cb_mock = mocker.patch.object(DeploymentContext, "run_cheribuild")
     mocker.patch.object(

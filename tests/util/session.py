@@ -161,6 +161,8 @@ def benchplot_user_config(tmp_path: Path) -> BenchplotUserConfig:
 
     Creates ``sessions``, ``sdk``, ``build``, and ``src`` subdirectories so
     schema directory-existence validation passes without touching host paths.
+    ``deploy_shared_repo_path`` lives under ``tmp_path`` so worktree tests never
+    touch the host ``~/.cache``.
     """
     sessions = tmp_path / "sessions"
     sdk = tmp_path / "sdk"
@@ -174,6 +176,7 @@ def benchplot_user_config(tmp_path: Path) -> BenchplotUserConfig:
             "sdk_path": str(sdk),
             "build_path": str(build),
             "src_path": str(src),
+            "deploy_shared_repo_path": str(tmp_path / "shared-repos"),
         }
     )
 
