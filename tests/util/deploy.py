@@ -18,6 +18,7 @@ from pycheribenchplot.core.session import Session
 class _RepoState:
     """In-memory git repository state modelled by :class:`FakeGit`."""
 
+    path: Path
     kind: str
     git_dir: Path
     common_dir: Path
@@ -97,6 +98,7 @@ class FakeGit:
         head: str | None,
     ) -> None:
         self.repos[_norm(path)] = _RepoState(
+            path=Path(path),
             kind=kind,
             git_dir=git_dir,
             common_dir=common_dir,
@@ -195,6 +197,16 @@ class FakeGit:
             checkout = Path(str_args[-2])
             self.register_worktree(checkout, Path(repo_dir), head=str_args[-1])
             return self._completed(str_args, 0)
+        if sub == "list":
+            # ``git worktree list --porcelain``: one ``worktree <path>`` line per
+            # worktree registered against this repo; empty when none.
+            lines = []
+            for state in self.repos.values():
+                if state.kind == "worktree" and _norm(state.common_dir) == _norm(
+                    repo_dir
+                ):
+                    lines.append(f"worktree {state.path}\n")
+            return self._completed(str_args, 0, "".join(lines))
         raise AssertionError(f"FakeGit does not implement 'git {' '.join(str_args)}'")
 
     def _rev_parse(
