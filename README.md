@@ -214,6 +214,85 @@ interrupted update.
 Retained run data, plots and assets may have been produced by older generator or
 deployment configurations and may be incompatible with new runs.
 
+### Deploy Fetch Sources
+
+A deployment fetches external sources into the session `deploy/` tree. Ordinary git
+fetch targets can either clone into the session, or share one bare repository across
+sessions via the `use_worktree` flag.
+
+#### Worktree fetch targets
+
+Set `use_worktree` on an ordinary git fetch target to materialize its checkout as a
+detached worktree of a shared bare repository instead of a full per-session clone:
+
+```
+{
+    "deploy": {
+        "fetch": {
+            "llvm": {
+                "url": "https://github.com/llvm/llvm-project.git",
+                "revision": "llvmorg-17.0.0",
+                "use_worktree": true,
+                "dest": "src/llvm/llvm-project"
+            }
+        }
+    }
+}
+```
+
+- The checkout lands at the usual fetch destination (`deploy/src/<key>`, or `dest`
+  when given) and a `revision` is required, as for any git fetch target.
+- `use_worktree` is rejected for `cheribuild://` and archive/digest fetch targets. To
+  share a cheribuild target, specify the upstream git URL directly in an ordinary
+  fetch entry and set `dest` to cheribuild's expected source layout relative to the
+  session source root (for example `src/llvm/llvm-project`).
+
+#### Shared repository cache
+
+Shared bare repositories live under the `deploy_shared_repo_path` user configuration
+entry (default `~/.cache/cheri-benchplot/shared-repos`), created lazily on first use.
+The cache holds one bare repository per origin URL.
+
+The location is derived from the fetch URL:
+
+- `http://`, `https://`, `ssh://` and scp-style `git@host:path` spellings of the same
+  repository share one location, so different spellings and different fetch keys reuse
+  the same bare repository (each key still gets its own worktree checkout).
+- Any other scheme, such as `file://`, gets a scheme-qualified location that cannot
+  alias the normalized spellings.
+
+#### Origin changes
+
+An existing repository whose origin URL differs from the fetch URL is never silently
+re-remoted: the deploy fails and reports the mismatch. `session update` is the
+supported way to change a fetch entry's URL: it removes the old checkout destination,
+and the next `session deploy` materializes a fresh checkout from the new URL's shared
+bare repository. The old shared bare repository stays in the cache.
+
+To recover manually:
+
+- Session-local clone: `session clean --deploy`, then re-deploy.
+- Tampered cache entry (shared bare repository with a modified origin): remove the
+  repository from `deploy_shared_repo_path` manually, then re-deploy.
+
+#### Cleanup behaviour
+
+- The fetcher never deletes a checkout that contains a git repository. A full clone or
+  a foreign worktree at a worktree destination is reported as an error instead; use
+  `session clean --deploy` to discard it explicitly.
+- A checkout path that exists but contains no git repository, such as a worktree left
+  behind when its shared bare repository was removed externally, is fetcher-managed
+  debris and is removed before the worktree is re-created.
+- Shared bare repositories with no registered worktrees are reported in the deploy
+  log. Nothing in the cache is removed automatically; delete stale repositories
+  manually.
+
+> [!NOTE]
+> There is no concurrency enforcement around the shared cache: concurrent deploys
+> that touch one repository rely on git's native behaviour. Deleting or cleaning a
+> session removes its worktree directories without notifying git, stranding worktree
+> metadata in the shared repository; the next fetch prunes it automatically.
+
 ### Pipeline Configuration
 
 The pipeline configuration is the user-facing description of the desired
