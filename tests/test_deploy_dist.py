@@ -14,7 +14,6 @@ from pycheribenchplot.core.config import (
     DistHandler,
 )
 from pycheribenchplot.core.deploy import (
-    DeploymentContext,
     SessionDeployment,
     _write_extra_files_mtree,
 )
@@ -372,7 +371,7 @@ def test_bsd_rootfs_resolves_install_directory(
         },
     )
     query_mock = mocker.patch.object(
-        DeploymentContext, "query_cheribuild_option", return_value=str(rootfs_dir)
+        SessionDeployment, "query_cheribuild_option", return_value=str(rootfs_dir)
     )
     bsdtar_calls = []
 

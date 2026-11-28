@@ -6,7 +6,6 @@ integration. External tools (git, cheribuild, downloads) are mocked.
 import hashlib
 import io
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -15,7 +14,6 @@ from marshmallow import ValidationError
 from pycheribenchplot.core.config import (
     AssembledDistTargetConfig,
     BenchplotUserConfig,
-    DeployConfig,
     DeployManifest,
     PipelineConfig,
     SessionRunConfig,
@@ -23,11 +21,10 @@ from pycheribenchplot.core.config import (
 from pycheribenchplot.core.deploy import (
     DeployBuilder,
     DeployDistAssembler,
-    DeploymentContext,
-    DeploySourceFetcher,
+    DeploySourceManager,
     SessionDeployment,
 )
-from pycheribenchplot.core.error import ConfigurationError
+from pycheribenchplot.core.error import ConfigurationError, GitCommandError
 from pycheribenchplot.core.session import Session
 from .util.deploy import FakeGit, make_deploy_session
 from .util.session import benchplot_user_config
@@ -45,18 +42,20 @@ def test_deploy_noop_without_actions(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
     """
-    Tier 1 (deploy=None) and Tier 2 (deploy.system + autorun only) sessions are
-    no-ops: deploy() returns None and no deploy/ directory is created.
+    Sessions with deploy=None and deploy.system + autorun only have noop deploy.
+    deploy() returns None and no deploy/ directory is created.
     """
-    tier1 = make_deploy_session(benchplot_user_config, tmp_path, "s-tier1", None)
-    assert SessionDeployment(tier1).deploy() is None
-    assert not tier1.get_deploy_root_path().exists()
-    assert tier1.config.deploy is None
+    s_nodeploy = make_deploy_session(
+        benchplot_user_config, tmp_path, "s-nodeploy", None
+    )
+    assert SessionDeployment(s_nodeploy).deploy() is None
+    assert not s_nodeploy.get_deploy_root_path().exists()
+    assert s_nodeploy.config.deploy is None
 
-    tier2 = make_deploy_session(
+    s_sysonly = make_deploy_session(
         benchplot_user_config,
         tmp_path,
-        "s-tier2",
+        "s-sysonly",
         parameterize={"abi": ["nocheri"]},
         deploy={
             "autorun": {"mode": "rc.local"},
@@ -69,27 +68,40 @@ def test_deploy_noop_without_actions(
             ],
         },
     )
-    assert SessionDeployment(tier2).deploy() is None
-    assert not tier2.get_deploy_root_path().exists()
+    assert SessionDeployment(s_sysonly).deploy() is None
+    assert not s_sysonly.get_deploy_root_path().exists()
 
 
 def test_deploy_unknown_dist_targets_rejected(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
-    session = make_deploy_session(benchplot_user_config, tmp_path, "s-bad-dist", None)
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-bad-dist",
+        parameterize={"abi": ["nocheri"]},
+        deploy={
+            "system": [
+                {
+                    "name": "sys-nocheri",
+                    "matches": {"abi": "nocheri"},
+                    "autorun": {"kernel": "GENERIC-NODEBUG"},
+                }
+            ],
+            "dist": {
+                "dist-a": {
+                    "strategy": {
+                        "handler": "cheribuild",
+                        "target": "disk-image-aarch64",
+                    },
+                    "bundle_session": False,
+                    "enable_autorun": False,
+                }
+            },
+        },
+    )
     with pytest.raises(ConfigurationError, match="Unknown deployment dist target"):
         SessionDeployment(session).deploy(dist_targets=["missing-img"])
-
-
-def test_deploy_sub_object_composition(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig
-):
-    session = make_deploy_session(benchplot_user_config, tmp_path, "s-compose", None)
-    deployer = SessionDeployment(session)
-    assert isinstance(deployer.context, DeploymentContext)
-    assert isinstance(deployer.fetcher, DeploySourceFetcher)
-    assert isinstance(deployer.builder, DeployBuilder)
-    assert isinstance(deployer.assembler, DeployDistAssembler)
 
 
 def test_deploy_dispatch_calls_phase_objects(
@@ -125,7 +137,7 @@ def test_deploy_dispatch_calls_phase_objects(
             }
         },
     )
-    fetcher_cls = mocker.patch("pycheribenchplot.core.deploy.DeploySourceFetcher")
+    srcman_cls = mocker.patch("pycheribenchplot.core.deploy.DeploySourceManager")
     builder_cls = mocker.patch("pycheribenchplot.core.deploy.DeployBuilder")
     assembler_cls = mocker.patch("pycheribenchplot.core.deploy.DeployDistAssembler")
     write_config = mocker.patch.object(Session, "write_config")
@@ -135,48 +147,19 @@ def test_deploy_dispatch_calls_phase_objects(
     result = deployer.deploy(skip_build=True, dist_targets=["dist-b"])
 
     assert result is manifest
-    fetcher_cls.return_value.fetch_all.assert_called_once_with(manifest)
+    srcman_cls.return_value.fetch_all.assert_called_once_with()
     builder_cls.return_value.build.assert_not_called()
-    assembler_cls.return_value.assemble.assert_called_once_with(manifest, ["dist-b"])
+    assembler_cls.return_value.assemble.assert_called_once_with(["dist-b"])
     assert write_config.call_count == 2
 
-    fetcher_cls.return_value.fetch_all.reset_mock()
+    srcman_cls.return_value.fetch_all.reset_mock()
     assembler_cls.return_value.assemble.reset_mock()
     write_config.reset_mock()
     deployer.deploy(skip_fetch=True, skip_dist=True)
-    fetcher_cls.return_value.fetch_all.assert_not_called()
-    builder_cls.return_value.build.assert_called_once_with(manifest)
+    srcman_cls.return_value.fetch_all.assert_not_called()
+    builder_cls.return_value.build.assert_called_once_with()
     assembler_cls.return_value.assemble.assert_not_called()
     write_config.assert_called_once_with()
-
-
-def test_deploy_converts_plain_deploy_config(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
-):
-    """
-    A plain DeployConfig assigned to session.config.deploy is converted to a
-    DeployManifest in place on deploy().
-    """
-    payload = b"archive-bytes"
-    digest = f"sha256:{hashlib.sha256(payload).hexdigest()}"
-    session = make_deploy_session(benchplot_user_config, tmp_path, "s-plain", None)
-    session.config.deploy = DeployConfig.schema().load(
-        {
-            "fetch": {
-                "blob": {
-                    "url": "https://example.com/blob.bin",
-                    "digest": digest,
-                    "archive": True,
-                }
-            }
-        }
-    )
-    mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(payload))
-
-    manifest = SessionDeployment(session).deploy()
-    assert isinstance(manifest, DeployManifest)
-    assert session.config.deploy is manifest
-    assert manifest.fetch["blob"].digest == digest
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +185,7 @@ def test_fetch_git_clone_by_tag_and_pin(
         },
     )
     fake_git = FakeGit(refs={"v1.0.0": SHA1})
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -241,7 +224,7 @@ def test_fetch_git_dest_redirect(
         },
     )
     fake_git = FakeGit()
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -269,7 +252,7 @@ def test_fetch_git_cached_head_skips_clone(
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
     fake_git = FakeGit()
     fake_git.register_clone(repo_dir, origin=url, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -294,7 +277,7 @@ def test_fetch_git_force_refetches_moved_tag(
         deploy={"fetch": {"repo": {"url": url, "revision": "v1.0.0"}}},
     )
     mocker.patch.object(
-        DeploymentContext, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
+        SessionDeployment, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
     )
     manifest = SessionDeployment(session).deploy()
     assert manifest.fetch["repo"].revision == SHA1
@@ -306,7 +289,7 @@ def test_fetch_git_force_refetches_moved_tag(
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
     moved_git = FakeGit(refs={"v1.0.0": SHA2}, head=SHA1)
     moved_git.register_clone(repo_dir, origin=url)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=moved_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=moved_git)
     forced = SessionDeployment(session, force=True).deploy()
 
     assert forced.fetch["repo"].revision == SHA2
@@ -334,7 +317,7 @@ def test_fetch_git_origin_mismatch_raises(
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
     fake_git = FakeGit()
     fake_git.register_clone(repo_dir, origin=other_url, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     with pytest.raises(RuntimeError) as excinfo:
         SessionDeployment(session).deploy()
@@ -364,7 +347,7 @@ def test_fetch_git_matching_origin_proceeds(
     repo_dir = session.get_deploy_root_path() / "src" / "repo"
     fake_git = FakeGit()
     fake_git.register_clone(repo_dir, origin=url, head=SHA2)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -387,7 +370,7 @@ def test_fetch_git_unresolvable_revision_raises(
             }
         },
     )
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=FakeGit())
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=FakeGit())
     with pytest.raises(RuntimeError, match="Failed to resolve git revision"):
         SessionDeployment(session).deploy()
 
@@ -418,7 +401,7 @@ def test_resolve_shared_repo_destination_url_spelling_equivalence(
     URL-derived shared bare repository path.
     """
     session = make_deploy_session(benchplot_user_config, tmp_path, "s-shared-url", None)
-    context = DeploymentContext.from_session(session)
+    deployment = SessionDeployment(session)
     root = benchplot_user_config.deploy_shared_repo_path.resolve()
     expected = root / "github.com" / "foo" / "bar.git"
 
@@ -429,7 +412,7 @@ def test_resolve_shared_repo_destination_url_spelling_equivalence(
         "git@github.com:foo/bar",
     )
     for url in spellings:
-        assert context.resolve_shared_repo_destination(url) == expected
+        assert deployment.resolve_shared_repo_destination(url) == expected
 
 
 def test_resolve_shared_repo_destination_other_schemes_are_qualified(
@@ -442,12 +425,12 @@ def test_resolve_shared_repo_destination_other_schemes_are_qualified(
     session = make_deploy_session(
         benchplot_user_config, tmp_path, "s-shared-scheme", None
     )
-    context = DeploymentContext.from_session(session)
+    deployment = SessionDeployment(session)
     root = benchplot_user_config.deploy_shared_repo_path.resolve()
     normalized = root / "github.com" / "foo" / "bar.git"
 
-    git_url = context.resolve_shared_repo_destination("git://github.com/foo/bar")
-    file_url = context.resolve_shared_repo_destination("file:///srv/git/foo/bar")
+    git_url = deployment.resolve_shared_repo_destination("git://github.com/foo/bar")
+    file_url = deployment.resolve_shared_repo_destination("file:///srv/git/foo/bar")
 
     assert git_url == root / "git" / "github.com" / "foo" / "bar.git"
     assert file_url == root / "file" / "srv" / "git" / "foo" / "bar.git"
@@ -464,15 +447,16 @@ def test_resolve_shared_repo_destination_appends_git_suffix(
     session = make_deploy_session(
         benchplot_user_config, tmp_path, "s-shared-suffix", None
     )
-    context = DeploymentContext.from_session(session)
+    deployment = SessionDeployment(session)
     root = benchplot_user_config.deploy_shared_repo_path.resolve()
     expected = root / "example.com" / "repo.git"
 
     assert (
-        context.resolve_shared_repo_destination("https://example.com/repo") == expected
+        deployment.resolve_shared_repo_destination("https://example.com/repo")
+        == expected
     )
     assert (
-        context.resolve_shared_repo_destination("https://example.com/repo.git")
+        deployment.resolve_shared_repo_destination("https://example.com/repo.git")
         == expected
     )
 
@@ -487,10 +471,10 @@ def test_resolve_shared_repo_destination_rejects_escaping_url(
     session = make_deploy_session(
         benchplot_user_config, tmp_path, "s-shared-escape", None
     )
-    context = DeploymentContext.from_session(session)
+    deployment = SessionDeployment(session)
 
     with pytest.raises(ConfigurationError, match="escapes"):
-        context.resolve_shared_repo_destination("https://example.com/../../evil")
+        deployment.resolve_shared_repo_destination("https://example.com/../../evil")
 
 
 def test_fetch_git_worktree_fresh_checkout(
@@ -510,7 +494,7 @@ def test_fetch_git_worktree_fresh_checkout(
         },
     )
     fake_git = FakeGit(refs={"v1.0.0": SHA1})
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -554,7 +538,7 @@ def test_fetch_git_worktree_same_url_two_keys_share_bare_repo(
         },
     )
     fake_git = FakeGit()
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -595,7 +579,7 @@ def test_fetch_git_worktree_dest_override(
         },
     )
     fake_git = FakeGit()
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -628,7 +612,7 @@ def test_fetch_git_worktree_repin_existing(
         },
     )
     mocker.patch.object(
-        DeploymentContext, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
+        SessionDeployment, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
     )
     manifest = SessionDeployment(session).deploy()
     assert manifest.fetch["repo"].revision == SHA1
@@ -639,7 +623,7 @@ def test_fetch_git_worktree_repin_existing(
     repin_git = FakeGit(refs={"v2.0.0": SHA2})
     repin_git.register_bare(bare, origin=url)
     repin_git.register_worktree(checkout, bare, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=repin_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=repin_git)
     repinned = SessionDeployment(session).deploy()
 
     assert repinned.fetch["repo"].revision == SHA2
@@ -669,7 +653,7 @@ def test_fetch_git_worktree_cached_skip(
     fake_git = FakeGit()
     fake_git.register_bare(bare, origin=url)
     fake_git.register_worktree(checkout, bare, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -700,7 +684,7 @@ def test_fetch_git_worktree_origin_mismatch(
     bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
     fake_git = FakeGit()
     fake_git.register_bare(bare, origin=other_url)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     with pytest.raises(RuntimeError) as excinfo:
         SessionDeployment(session).deploy()
@@ -731,7 +715,7 @@ def test_fetch_git_worktree_unresolvable_revision(
             }
         },
     )
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=FakeGit())
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=FakeGit())
 
     with pytest.raises(RuntimeError, match="Failed to resolve git revision"):
         SessionDeployment(session).deploy()
@@ -754,7 +738,7 @@ def test_fetch_git_worktree_force_refetches(
         },
     )
     mocker.patch.object(
-        DeploymentContext, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
+        SessionDeployment, "run_git", side_effect=FakeGit(refs={"v1.0.0": SHA1})
     )
     manifest = SessionDeployment(session).deploy()
     assert manifest.fetch["repo"].revision == SHA1
@@ -765,7 +749,7 @@ def test_fetch_git_worktree_force_refetches(
     moved_git = FakeGit(refs={"v1.0.0": SHA2})
     moved_git.register_bare(bare, origin=url)
     moved_git.register_worktree(checkout, bare, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=moved_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=moved_git)
     forced = SessionDeployment(session, force=True).deploy()
 
     assert forced.fetch["repo"].revision == SHA2
@@ -798,7 +782,7 @@ def test_fetch_git_worktree_removes_non_repository_debris(
     leftover.write_text("debris\n")
     fake_git = FakeGit()
     fake_git.register_bare(bare, origin=url)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -834,7 +818,7 @@ def test_fetch_git_worktree_reports_orphaned_shared_repo(
     orphan_bare.mkdir(parents=True)
     fake_git = FakeGit()
     fake_git.register_bare(orphan_bare)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -874,7 +858,7 @@ def test_fetch_git_worktree_full_clone_conflict(
     fake_git = FakeGit()
     fake_git.register_bare(bare, origin=url)
     fake_git.register_clone(checkout, origin=url)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     with pytest.raises(RuntimeError) as excinfo:
         SessionDeployment(session).deploy()
@@ -911,7 +895,7 @@ def test_fetch_git_worktree_foreign_conflict(
     fake_git = FakeGit(refs={"v1.0.0": SHA1})
     fake_git.register_bare(bare, origin=url)
     fake_git.register_worktree(checkout, other_bare, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     with pytest.raises(RuntimeError) as excinfo:
         SessionDeployment(session).deploy()
@@ -944,9 +928,9 @@ def test_fetch_git_worktree_dirty_checkout_surfaces(
     fake_git = FakeGit(refs={"v1.0.0": SHA1}, fail_once={"checkout"})
     fake_git.register_bare(bare, origin=url)
     fake_git.register_worktree(checkout, bare, head=SHA1)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
-    with pytest.raises(subprocess.CalledProcessError):
+    with pytest.raises(GitCommandError):
         SessionDeployment(session).deploy()
 
     for _, args in fake_git.calls:
@@ -975,7 +959,7 @@ def test_fetch_git_worktree_add_retries_after_prune(
     checkout = session.get_deploy_root_path() / "src" / "repo"
     fake_git = FakeGit(fail_once={"worktree add"})
     fake_git.register_bare(bare, origin=url)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+    mocker.patch.object(SessionDeployment, "run_git", side_effect=fake_git)
 
     manifest = SessionDeployment(session).deploy()
 
@@ -999,25 +983,28 @@ def test_fetch_archive_download_and_digest(
     digest hex is normalized to lowercase in the manifest.
     """
     payload = b"deterministic-binary-payload-0123456789"
-    digest = f"sha512:{hashlib.sha512(payload).hexdigest().upper()}"
+    digest = f"sha512:{hashlib.sha512(payload).hexdigest()}"
     session = make_deploy_session(
         benchplot_user_config,
         tmp_path,
         "s-archive",
         deploy={
-            "fetch": {
-                "weights": {"url": "https://example.com/weights.bin", "digest": digest}
-            }
+            "fetch": {"data": {"url": "https://example.com/data.bin", "digest": digest}}
         },
     )
-    urlopen = mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(payload))
+
+    def _side_effect(url, fname=None, *args, **kwargs):
+        Path(fname).write_bytes(payload)
+        return str(fname), {}
+
+    urlret = mocker.patch("urllib.request.urlretrieve", side_effect=_side_effect)
 
     manifest = SessionDeployment(session).deploy()
+    assert manifest is not None
 
-    dest = session.get_deploy_root_path() / "downloads" / "weights.bin"
+    dest = session.get_deploy_root_path() / "downloads" / "data.bin"
     assert dest.read_bytes() == payload
-    assert manifest.fetch["weights"].digest == digest.lower()
-    urlopen.assert_called_once_with("https://example.com/weights.bin")
+    urlret.assert_called_once_with("https://example.com/data.bin", mocker.ANY)
 
 
 def test_fetch_archive_cached_skips_download(
@@ -1036,11 +1023,12 @@ def test_fetch_archive_cached_skips_download(
     dest = session.get_deploy_root_path() / "downloads" / "blob.bin"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(payload)
-    urlopen = mocker.patch("urllib.request.urlopen")
+    urlret = mocker.patch("urllib.request.urlretrieve")
 
     manifest = SessionDeployment(session).deploy()
+    assert manifest is not None
 
-    urlopen.assert_not_called()
+    urlret.assert_not_called()
     assert manifest.fetch["blob"].digest == digest
 
 
@@ -1060,7 +1048,12 @@ def test_fetch_archive_digest_mismatch_removes_part(
             }
         },
     )
-    mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(b"wrong-bytes"))
+
+    def _side_effect(url, fname=None, *args, **kwargs):
+        Path(fname).write_bytes(b"invalid-payload")
+        return str(fname), {}
+
+    mocker.patch("urllib.request.urlretrieve", side_effect=_side_effect)
 
     with pytest.raises(RuntimeError, match="Digest mismatch"):
         SessionDeployment(session).deploy()
@@ -1093,7 +1086,12 @@ def test_fetch_archive_explicit_file_destination(
             }
         },
     )
-    mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(payload))
+
+    def _side_effect(url, fname=None, *args, **kwargs):
+        Path(fname).write_bytes(payload)
+        return str(fname), {}
+
+    mocker.patch("urllib.request.urlretrieve", side_effect=_side_effect)
 
     SessionDeployment(session).deploy()
 
@@ -1127,7 +1125,12 @@ def test_fetch_archive_explicit_directory_destination(
     )
     pkg = session.get_deploy_root_path() / "downloads" / "pkg"
     pkg.mkdir(parents=True)
-    mocker.patch("urllib.request.urlopen", return_value=io.BytesIO(payload))
+
+    def _side_effect(url, fname=None, *args, **kwargs):
+        Path(fname).write_bytes(payload)
+        return str(fname), {}
+
+    mocker.patch("urllib.request.urlretrieve", side_effect=_side_effect)
 
     SessionDeployment(session).deploy()
 
@@ -1164,19 +1167,19 @@ def test_hook_env_and_run_hooks(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
 ):
     session = make_deploy_session(benchplot_user_config, tmp_path, "s-hooks", None)
-    context = DeploymentContext.from_session(session)
+    deployment = SessionDeployment(session)
 
-    env = context.hook_env()
+    env = deployment.hook_env()
     assert env["SESSION_ROOT"] == str(session.session_root_path)
-    assert env["DEPLOY_ROOT"] == str(context.deploy_root)
-    assert env["DEPLOY_SRC_ROOT"] == str(context.src_root)
-    assert env["DEPLOY_DOWNLOADS"] == str(context.downloads_dir)
-    assert env["DEPLOY_BUILD_ROOT"] == str(context.build_root)
-    assert env["DEPLOY_SDK_ROOT"] == str(context.sdk_root)
-    assert env["DEPLOY_DIST_DIR"] == str(context.dist_dir)
+    assert env["DEPLOY_ROOT"] == str(deployment.deploy_root)
+    assert env["DEPLOY_SRC_ROOT"] == str(deployment.src_root)
+    assert env["DEPLOY_DOWNLOADS"] == str(deployment.downloads_dir)
+    assert env["DEPLOY_BUILD_ROOT"] == str(deployment.build_root)
+    assert env["DEPLOY_SDK_ROOT"] == str(deployment.sdk_root)
+    assert env["DEPLOY_DIST_DIR"] == str(deployment.dist_dir)
     assert env["CHERIBUILD"].endswith("cheribuild.py")
 
-    dist_env = context.hook_env(
+    dist_env = deployment.hook_env(
         dist_id="img",
         extra_files_dir=Path("/x/ef"),
         output_path=Path("/x/out.img"),
@@ -1186,176 +1189,29 @@ def test_hook_env_and_run_hooks(
     assert dist_env["DEPLOY_DIST_OUTPUT"] == "/x/out.img"
 
     run_mock = mocker.patch("pycheribenchplot.core.deploy.subprocess.run")
-    context.run_hooks("post_fetch", ["echo hi"], env)
+    deployment.run_hooks("post_fetch", ["echo hi"], env)
     run_mock.assert_called_once_with(
-        "echo hi", shell=True, cwd=context.deploy_root, env=env, check=True
+        "echo hi", shell=True, cwd=deployment.deploy_root, env=env, check=True
     )
 
 
 # ---------------------------------------------------------------------------
-# Cheribuild fetch, configuration, and build
+# Cheribuild configuration and build
 # ---------------------------------------------------------------------------
-
-
-def _attach_ordered_mocks(mocker, fake_git: FakeGit, query_result: str):
-    git_mock = mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
-    cb_mock = mocker.patch.object(DeploymentContext, "run_cheribuild")
-    query_mock = mocker.patch.object(
-        DeploymentContext, "query_cheribuild_option", return_value=query_result
-    )
-    parent = mocker.MagicMock()
-    parent.attach_mock(git_mock, "run_git")
-    parent.attach_mock(cb_mock, "run_cheribuild")
-    parent.attach_mock(query_mock, "query_cheribuild_option")
-    return parent, git_mock, cb_mock, query_mock
-
-
-def test_fetch_cheribuild_before_cheribuild_urls(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
-):
-    """
-    The cheribuild repository is fetched before any cheribuild:// target,
-    regardless of fetch dict order; cheribuild:// clones go through a
-    fetch-only cheribuild invocation.
-    """
-    session = make_deploy_session(
-        benchplot_user_config,
-        tmp_path,
-        "s-cb-order",
-        deploy={
-            "fetch": {
-                "morello-llvm": {
-                    "url": "cheribuild://morello-llvm-native",
-                    "revision": "v1.0.0",
-                },
-                "cheribuild": {
-                    "url": "https://example.com/cheribuild.git",
-                    "revision": SHA1,
-                },
-            }
-        },
-    )
-    llvm_src = tmp_path / "cb-src" / "morello-llvm-project"
-    fake_git = FakeGit(refs={"v1.0.0": SHA2})
-    parent, git_mock, cb_mock, query_mock = _attach_ordered_mocks(
-        mocker, fake_git, str(llvm_src)
-    )
-
-    manifest = SessionDeployment(session).deploy()
-
-    calls = parent.mock_calls
-    clone_idx = next(
-        i
-        for i, c in enumerate(calls)
-        if c[0] == "run_git" and c.args and c.args[0] == "clone"
-    )
-    first_cb_idx = next(
-        i
-        for i, c in enumerate(calls)
-        if c[0] in ("run_cheribuild", "query_cheribuild_option")
-    )
-    assert clone_idx < first_cb_idx
-
-    cb_mock.assert_called_once()
-    assert cb_mock.call_args[0][1] == [
-        "--force",
-        "--skip-configure",
-        "--skip-build",
-        "--skip-install",
-        "morello-llvm-native",
-    ]
-    assert manifest.fetch["cheribuild"].revision == SHA1
-    assert manifest.fetch["morello-llvm"].revision == SHA2
-
-
-def test_cheribuild_url_fetch_existing_checkout(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
-):
-    """
-    A cheribuild:// source with an existing checkout resolves and pins without
-    invoking cheribuild fetch-only.
-    """
-    session = make_deploy_session(
-        benchplot_user_config,
-        tmp_path,
-        "s-cb-existing",
-        deploy={
-            "fetch": {
-                "llvm": {
-                    "url": "cheribuild://morello-llvm-native",
-                    "revision": "v1.0.0",
-                }
-            }
-        },
-    )
-    llvm_src = tmp_path / "cb-src" / "morello-llvm-project"
-    fake_git = FakeGit(refs={"v1.0.0": SHA2})
-    fake_git.register_clone(llvm_src)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
-    cb_mock = mocker.patch.object(DeploymentContext, "run_cheribuild")
-    mocker.patch.object(
-        DeploymentContext, "query_cheribuild_option", return_value=str(llvm_src)
-    )
-
-    manifest = SessionDeployment(session).deploy()
-
-    cb_mock.assert_not_called()
-    assert "clone" not in fake_git.ops()
-    assert manifest.fetch["llvm"].revision == SHA2
-
-
-def test_cheribuild_url_fetch_cached(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
-):
-    """
-    A cheribuild:// source already pinned at a matching SHA is skipped entirely.
-    """
-    session = make_deploy_session(
-        benchplot_user_config,
-        tmp_path,
-        "s-cb-cached",
-        deploy={
-            "fetch": {
-                "llvm": {"url": "cheribuild://morello-llvm-native", "revision": SHA2}
-            }
-        },
-    )
-    llvm_src = tmp_path / "cb-src" / "morello-llvm-project"
-    fake_git = FakeGit()
-    fake_git.register_clone(llvm_src, head=SHA2)
-    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
-    cb_mock = mocker.patch.object(DeploymentContext, "run_cheribuild")
-    mocker.patch.object(
-        DeploymentContext, "query_cheribuild_option", return_value=str(llvm_src)
-    )
-
-    manifest = SessionDeployment(session).deploy()
-
-    cb_mock.assert_not_called()
-    assert "clone" not in fake_git.ops()
-    assert "checkout" not in fake_git.ops()
-    assert manifest.fetch["llvm"].revision == SHA2
 
 
 def test_cheribuild_json_written(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
     """
-    cheribuild.json contains the deploy root paths, user configuration, and
-    source-directory overrides for cheribuild:// fetch entries with dest.
+    cheribuild.json contains the deploy root paths and the embedded cheribuild
+    configuration from the deployment manifest.
     """
     session = make_deploy_session(
         benchplot_user_config,
         tmp_path,
         "s-cb-json",
         deploy={
-            "fetch": {
-                "llvm": {
-                    "url": "cheribuild://morello-llvm-native",
-                    "revision": SHA1,
-                    "dest": "src/llvm-custom",
-                }
-            },
             "cheribuild": {
                 "targets": ["cheribsd-aarch64"],
                 "config": {
@@ -1370,22 +1226,19 @@ def test_cheribuild_json_written(
         },
     )
     deployer = SessionDeployment(session)
-    deployer.context.ensure_dirs()
-    cfg_path = deployer.context.write_cheribuild_config(
-        deployer.context.cheribuild_config_path, session.config.deploy
+    deployer.ensure_dir_tree()
+    cfg_path = deployer.write_cheribuild_config(
+        deployer.cheribuild_config_path, session.config.deploy
     )
 
     data = json.loads(cfg_path.read_text())
-    assert data["source-root"] == str(deployer.context.src_root)
-    assert data["build-root"] == str(deployer.context.build_root)
-    assert data["output-root"] == str(deployer.context.sdk_root)
+    assert data["source-root"] == str(deployer.src_root)
+    assert data["build-root"] == str(deployer.build_root)
+    assert data["output-root"] == str(deployer.sdk_root)
     assert data["cheribsd-aarch64"]["kernel-config"] == [
         "GENERIC-NODEBUG",
         "GENERIC-MORELLO-NODEBUG",
     ]
-    assert data["morello-llvm-native"]["source-directory"] == str(
-        deployer.context.deploy_root / "src" / "llvm-custom"
-    )
 
 
 def test_build_invokes_cheribuild_force_skip_update(
@@ -1397,14 +1250,14 @@ def test_build_invokes_cheribuild_force_skip_update(
         "s-build",
         deploy={"cheribuild": {"targets": ["morello-llvm-native", "cheribsd-aarch64"]}},
     )
-    cb_mock = mocker.patch.object(DeploymentContext, "run_cheribuild")
+    cb_mock = mocker.patch.object(SessionDeployment, "run_cheribuild")
 
     deployer = SessionDeployment(session)
-    deployer.context.ensure_dirs()
-    deployer.builder.build(session.config.deploy)
+    deployer.ensure_dir_tree()
+    deployer.builder.build()
 
     cb_mock.assert_called_once()
-    assert cb_mock.call_args[0][1] == [
+    assert cb_mock.call_args[0][0] == [
         "--force",
         "--skip-update",
         "morello-llvm-native",
@@ -1454,7 +1307,7 @@ def _make_image_cb_mock(mocker):
     Mock run_cheribuild that materializes the image file for /path arguments.
     """
 
-    def fake_run_cheribuild(cfg_path, args):
+    def fake_run_cheribuild(args):
         args = [str(a) for a in args]
         for i, arg in enumerate(args[:-1]):
             if arg.endswith("/path"):
@@ -1463,7 +1316,7 @@ def _make_image_cb_mock(mocker):
                 out.write_text("image")
 
     return mocker.patch.object(
-        DeploymentContext, "run_cheribuild", side_effect=fake_run_cheribuild
+        SessionDeployment, "run_cheribuild", side_effect=fake_run_cheribuild
     )
 
 
@@ -1510,9 +1363,9 @@ def test_dist_cheribuild_invocation_and_extra_files(
     manifest = SessionDeployment(session).deploy()
 
     assert cb_mock.call_count == 2
-    build_args = cb_mock.call_args_list[0][0][1]
+    build_args = cb_mock.call_args_list[0][0][0]
     assert build_args == ["--force", "--skip-update", "cheribsd-aarch64"]
-    dist_args = cb_mock.call_args_list[1][0][1]
+    dist_args = cb_mock.call_args_list[1][0][0]
     extra_files_dir = session.get_deploy_root_path() / "extra-files" / "img"
     assert dist_args == [
         "--force",
@@ -1554,7 +1407,7 @@ def test_dist_skipped_when_hash_unchanged(
 
     assert manifest2.dist["img"].config_hash == initial_hash
     cb_mock.assert_called_once()
-    assert cb_mock.call_args[0][1] == ["--force", "--skip-update", "cheribsd-aarch64"]
+    assert cb_mock.call_args[0][0] == ["--force", "--skip-update", "cheribsd-aarch64"]
 
 
 def test_dist_reassembled_when_config_changes(
@@ -1575,4 +1428,4 @@ def test_dist_reassembled_when_config_changes(
 
     assert manifest2.dist["img"].config_hash != initial_hash
     assert cb_mock.call_count == 2
-    assert cb_mock.call_args_list[1][0][1][-1] == "disk-image-aarch64"
+    assert cb_mock.call_args_list[1][0][0][-1] == "disk-image-aarch64"

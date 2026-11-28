@@ -242,8 +242,8 @@ detached worktree of a shared bare repository instead of a full per-session clon
 
 - The checkout lands at the usual fetch destination (`deploy/src/<key>`, or `dest`
   when given) and a `revision` is required, as for any git fetch target.
-- `use_worktree` is rejected for `cheribuild://` and archive/digest fetch targets. To
-  share a cheribuild target, specify the upstream git URL directly in an ordinary
+- `use_worktree` is rejected for archive/digest fetch targets. To share a checkout
+  that cheribuild also manages, specify the upstream git URL directly in an ordinary
   fetch entry and set `dest` to cheribuild's expected source layout relative to the
   session source root (for example `src/llvm/llvm-project`).
 

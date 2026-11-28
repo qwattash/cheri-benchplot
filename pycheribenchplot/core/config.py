@@ -1474,12 +1474,12 @@ _FETCH_DIGEST_ALGOS = {"sha256", "sha512"}
 @dc.dataclass
 class FetchTargetConfig(Config):
     """
-    Describe an external repository, `cheribuild://` project, or archive/file to fetch and pin.
+    Describe an external git repository or archive/file to fetch and pin.
     """
 
     url: str = config_field(
         Config.REQUIRED,
-        desc="Source URL (`https://`, `http://`, `ssh://`, `git://`, `git@`, `file://`, or `cheribuild://<target>`).",
+        desc="Source URL (`https://`, `http://`, `ssh://`, `git://`, `git@`, or `file://`).",
     )
     revision: str | None = config_field(
         None,
@@ -1512,13 +1512,6 @@ class FetchTargetConfig(Config):
             return
         if not isinstance(value, str) or not value.strip():
             raise ValidationError("Fetch target 'url' must not be empty.")
-        if value.startswith("cheribuild://"):
-            target = value.removeprefix("cheribuild://").strip()
-            if not target:
-                raise ValidationError(
-                    "cheribuild:// fetch URL must specify a non-empty target name."
-                )
-            return
         if not value.startswith(_FETCH_GIT_URL_PREFIXES):
             raise ValidationError(f"Unsupported fetch URL '{value}'.")
 
@@ -1563,24 +1556,6 @@ class FetchTargetConfig(Config):
         digest = data.get("digest")
         archive = data.get("archive", False) is True
         use_worktree = data.get("use_worktree", False) is True
-
-        if isinstance(url, str) and url.startswith("cheribuild://"):
-            if use_worktree:
-                raise ValidationError(
-                    "use_worktree is not supported for cheribuild:// fetch targets; "
-                    "specify the upstream git URL directly in an ordinary fetch entry instead."
-                )
-            if archive:
-                raise ValidationError(
-                    "cheribuild:// fetch target cannot set 'archive' to True."
-                )
-            if digest is not None:
-                raise ValidationError(
-                    "cheribuild:// fetch target must not specify 'digest'."
-                )
-            if revision is None:
-                raise ValidationError("cheribuild:// fetch target requires 'revision'.")
-            return
 
         if archive or digest is not None:
             if use_worktree:
@@ -1757,7 +1732,7 @@ class DeployConfigCommon(Config):
     )
     fetch: dict[str, FetchTargetConfig] = config_field(
         dict,
-        desc="External git repositories, `cheribuild://` projects, and archives to fetch and pin.",
+        desc="External git repositories and archives to fetch and pin.",
     )
     cheribuild: CheribuildDeployConfig | None = config_field(
         None,

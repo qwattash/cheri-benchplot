@@ -11,6 +11,7 @@ import tarfile
 from pathlib import Path
 
 from pycheribenchplot.core.config import BenchplotUserConfig, PipelineConfig
+from pycheribenchplot.core.error import GitCommandError
 from pycheribenchplot.core.session import Session
 
 
@@ -32,7 +33,7 @@ def _norm(path: Path) -> Path:
 
 class FakeGit:
     """
-    Pure in-memory stand-in for :meth:`DeploymentContext.run_git`.
+    Pure in-memory stand-in for :meth:`SessionDeployment.run_git`.
 
     Repository state lives in a registry keyed by path (see ``repos``) plus a
     global ref -> SHA table. State is either supplied by the tests through
@@ -49,6 +50,11 @@ class FakeGit:
     Register state when a test exercises a second deploy pass or otherwise
     pre-existing repositories; a fresh first pass needs no registration because
     the operations above populate the registry as they go.
+
+    Mirrors the real interface: returns ``(returncode, stdout)`` tuples, with an
+    empty ``stdout`` for non-capturing invocations, and raises
+    :class:`GitCommandError` for injected failures when run through
+    ``check=True``.
 
     Records every invocation in ``calls`` as ``(repo_dir, args)`` tuples.
     """
@@ -119,7 +125,17 @@ class FakeGit:
         repo_dir: Path | None = None,
         check: bool = True,
         capture_output: bool = False,
-    ) -> subprocess.CompletedProcess:
+    ) -> tuple[int, str]:
+        code, stdout = self._dispatch(args, repo_dir, check)
+        # ``run_git`` returns empty output for non-capturing invocations.
+        return (code, stdout if capture_output else "")
+
+    def _dispatch(
+        self,
+        args: tuple,
+        repo_dir: Path | None,
+        check: bool,
+    ) -> tuple[int, str]:
         str_args = tuple(str(a) for a in args)
         self.calls.append((repo_dir, str_args))
         fail_key = self._fail_key(str_args)
@@ -158,17 +174,14 @@ class FakeGit:
             return f"worktree {str_args[1]}"
         return str_args[0]
 
-    def _fail(
-        self, str_args: tuple[str, ...], check: bool
-    ) -> subprocess.CompletedProcess:
-        completed = self._completed(str_args, 1)
+    def _fail(self, str_args: tuple[str, ...], check: bool) -> tuple[int, str]:
         if check:
-            raise subprocess.CalledProcessError(1, ["git", *str_args])
-        return completed
+            raise GitCommandError(["git", *str_args], 1)
+        return (1, "")
 
     def _remote(
         self, str_args: tuple[str, ...], repo_dir: Path | None
-    ) -> subprocess.CompletedProcess:
+    ) -> tuple[int, str]:
         if str_args[1:] == ("get-url", "origin"):
             state = self._lookup(repo_dir)
             if state is None or state.origin is None:
@@ -187,7 +200,7 @@ class FakeGit:
 
     def _worktree(
         self, str_args: tuple[str, ...], repo_dir: Path | None
-    ) -> subprocess.CompletedProcess:
+    ) -> tuple[int, str]:
         sub = str_args[1]
         if sub == "prune":
             return self._completed(str_args, 0)
@@ -211,7 +224,7 @@ class FakeGit:
 
     def _rev_parse(
         self, str_args: tuple[str, ...], repo_dir: Path | None
-    ) -> subprocess.CompletedProcess:
+    ) -> tuple[int, str]:
         if "--is-shallow-repository" in str_args:
             return self._completed(str_args, 0, "false\n")
         if "--is-bare-repository" in str_args:
@@ -256,8 +269,8 @@ class FakeGit:
             state.head = sha
 
     @staticmethod
-    def _completed(args, returncode: int, stdout: str = ""):
-        return subprocess.CompletedProcess(list(args), returncode, stdout, "")
+    def _completed(args, returncode: int, stdout: str = "") -> tuple[int, str]:
+        return (returncode, stdout)
 
     def ops(self) -> list[str]:
         return [args[0] for _, args in self.calls]

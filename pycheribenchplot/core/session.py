@@ -24,7 +24,7 @@ from .config import (
     PipelineConfig,
     SessionRunConfig,
 )
-from .deploy import DeploymentContext
+from .deploy import SessionDeployment
 from .error import ConfigurationError
 from .scheduler import TaskScheduler
 from .shellgen import TemplateContextBase
@@ -963,10 +963,9 @@ class Session:
         # Determined orphaned deployment sources for removal.
         curr_deploy = self.config.deploy
         new_deploy = update_config.deploy
+        deployer = SessionDeployment(self)
 
-        orphan_sources = DeploymentContext.from_session(self).resolve_orphan_sources(
-            curr_deploy, new_deploy
-        )
+        orphan_sources = deployer.resolve_orphan_sources(curr_deploy, new_deploy)
 
         # Validation done, mutate the session. No rollback from this point.
 
@@ -985,9 +984,8 @@ class Session:
             if deploy_root.exists():
                 shutil.rmtree(deploy_root)
         else:
-            deploy_context = DeploymentContext.from_session(self)
-            deploy_context.write_cheribuild_config(
-                deploy_context.cheribuild_config_path, new_deploy
+            deployer.write_cheribuild_config(
+                deployer.cheribuild_config_path, new_deploy
             )
             for path in orphan_sources:
                 if path.is_dir() and not path.is_symlink():

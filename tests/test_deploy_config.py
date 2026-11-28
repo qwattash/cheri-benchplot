@@ -80,7 +80,7 @@ def full_deploy_dict() -> dict:
                 "revision": "main",
             },
             "morello-llvm": {
-                "url": "cheribuild://morello-llvm-native",
+                "url": "git@github.com:CTSRD-CHERI/cheri-llvm-project.git",
                 "revision": "ec799dcf3582adff883b37cef569ff9afbd263a8",
             },
             "freebsd-src.tar.gz": {
@@ -385,21 +385,9 @@ def test_cheribuild_cli_only_keys_rejected_in_schema(forbidden_key: str):
         # Empty URLs
         {"url": "", "revision": "main"},
         {"url": "   ", "revision": "main"},
-        # cheribuild:// errors
-        {"url": "cheribuild://", "revision": "main"},
-        {"url": "cheribuild://   ", "revision": "main"},
-        {"url": "cheribuild://morello-llvm"},
-        {"url": "cheribuild://morello-llvm", "revision": ""},
-        {
-            "url": "cheribuild://morello-llvm",
-            "revision": "main",
-            "digest": "sha256:deadbeef",
-        },
-        {
-            "url": "cheribuild://morello-llvm",
-            "revision": "main",
-            "archive": True,
-        },
+        # Unsupported schemes
+        {"url": "cheribuild://morello-llvm", "revision": "main"},
+        {"url": "svn://example.com/repo", "revision": "main"},
         # Archive / digest errors
         {"url": "https://example.com/src.tar.gz", "archive": True},
         {
@@ -470,21 +458,6 @@ def test_fetch_target_use_worktree_git_target():
         }
     )
     assert default_entry.use_worktree is False
-
-
-def test_fetch_target_use_worktree_rejected_for_cheribuild_url():
-    """Verify use_worktree on a cheribuild:// URL points at an ordinary git fetch entry."""
-    with pytest.raises(
-        ValidationError,
-        match="specify the upstream git URL directly in an ordinary fetch entry",
-    ):
-        FetchTargetConfig.schema().load(
-            {
-                "url": "cheribuild://morello-llvm-native",
-                "revision": "main",
-                "use_worktree": True,
-            }
-        )
 
 
 @pytest.mark.parametrize(

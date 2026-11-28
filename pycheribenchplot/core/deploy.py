@@ -1,4 +1,3 @@
-import dataclasses as dc
 import hashlib
 import json
 import logging
@@ -7,23 +6,21 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
-from typing import Any, Self, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from .config import (
     AssembledDistTargetConfig,
     AutorunMode,
-    DeployConfig,
     DeployManifest,
     DistHandler,
     DistStrategyConfig,
     DistTargetConfig,
     FetchTargetConfig,
 )
-from .error import ConfigurationError
+from .error import ConfigurationError, GitCommandError
 from .util import new_logger, resolve_system_command
 
 if TYPE_CHECKING:
@@ -111,7 +108,7 @@ def _compute_file_digest(path: Path, algo: str) -> str:
     with path.open("rb") as f:
         while chunk := f.read(_HASH_CHUNK_SIZE):
             hasher.update(chunk)
-    return hasher.hexdigest()
+    return hasher.hexdigest().lower()
 
 
 def _filename_from_url(url: str, fallback: str) -> str:
@@ -215,7 +212,6 @@ def _stage_autorun_files(
     session: Session,
     extra_files_dir: Path,
     guest_rel: PurePosixPath,
-    manifest: DeployManifest,
     logger: logging.Logger,
 ) -> None:
     data_root = session.get_data_root_path()
@@ -226,7 +222,8 @@ def _stage_autorun_files(
         )
         return
 
-    autorun_cfg = manifest.autorun
+    assert session.config.deploy is not None
+    autorun_cfg = session.config.deploy.autorun
     guest_run_dir = PurePosixPath("/") / guest_rel / "run"
     reboot_val = "YES" if autorun_cfg.reboot else "NO"
     rc_conf_file = extra_files_dir / "etc" / "rc.conf.d" / "benchplot"
@@ -251,486 +248,44 @@ def _stage_autorun_files(
         rc_dst.chmod(0o755)
 
 
-def _assemble_bsd_rootfs_archive(
-    context: DeploymentContext,
-    dist_id: str,
-    target: str,
-    extra_files_dir: Path,
-    output_path: Path,
-    manifest: DeployManifest,
-    logger: logging.Logger,
-) -> None:
-    target_path = Path(target)
-    if target_path.is_absolute():
-        rootfs_dir = target_path
-    else:
-        cfg_path = context.write_cheribuild_config(
-            context.cheribuild_config_path, manifest
-        )
-        rootfs_dir = Path(
-            context.query_cheribuild_option(f"{target}/install-directory", cfg_path)
-        )
-    if not rootfs_dir.is_dir():
-        raise RuntimeError(
-            f"Rootfs directory for dist '{dist_id}' does not exist: {rootfs_dir}"
-        )
-
-    bsdtar_bin = resolve_system_command("bsdtar", logger=logger)
-    abs_rootfs = rootfs_dir.resolve()
-    tar_args = _resolve_metalog_args(abs_rootfs)
-
-    tmp_output = output_path.with_name(f".tmp.{output_path.name}")
-    mtree_path = context.extra_files_root / f"{dist_id}.mtree"
-    try:
-        if _write_extra_files_mtree(extra_files_dir, mtree_path):
-            tar_args.append(f"@{mtree_path}")
-        cmd = [bsdtar_bin, "-a", "-cf", tmp_output, "-C", abs_rootfs, *tar_args]
-        logger.info("Archiving rootfs %s -> %s", abs_rootfs, output_path)
-        subprocess.run(cmd, check=True)
-        tmp_output.replace(output_path)
-    except Exception:
-        tmp_output.unlink(missing_ok=True)
-        raise
-    finally:
-        mtree_path.unlink(missing_ok=True)
-
-
-@dc.dataclass
-class DeploymentContext:
+class DeploySourceManager:
     """
-    Shared deployment directory layout, hook environment, and cheribuild helpers.
+    Fetch and pin external git repositories and verified archives.
     """
 
-    session: Session
-    deploy_root: Path
-    src_root: Path
-    downloads_dir: Path
-    build_root: Path
-    sdk_root: Path
-    extra_files_root: Path
-    dist_dir: Path
-    cheribuild_config_path: Path
-    logger: logging.Logger = dc.field(init=False, repr=False)
-
-    def __post_init__(self) -> None:
-        self.logger = new_logger("deploy", parent=self.session.logger)
-
-    @classmethod
-    def from_session(cls, session: Session) -> Self:
-        deploy_root = session.get_deploy_root_path()
-        return cls(
-            session=session,
-            deploy_root=deploy_root,
-            src_root=deploy_root / "src",
-            downloads_dir=deploy_root / "downloads",
-            build_root=deploy_root / "build",
-            sdk_root=deploy_root / "cherisdk",
-            extra_files_root=deploy_root / "extra-files",
-            dist_dir=deploy_root / "dist",
-            cheribuild_config_path=deploy_root / "cheribuild.json",
-        )
-
-    def ensure_dirs(self) -> None:
-        for directory in (
-            self.deploy_root,
-            self.src_root,
-            self.downloads_dir,
-            self.build_root,
-            self.sdk_root,
-            self.extra_files_root,
-            self.dist_dir,
-        ):
-            directory.mkdir(parents=True, exist_ok=True)
-
-    def resolve_confined_path(self, root: Path, rel_path: Path, label: str) -> Path:
-        if rel_path.is_absolute():
-            raise ConfigurationError(
-                f"{label} '{rel_path}' must be a relative path inside '{root}'"
-            )
-        root_resolved = root.resolve()
-        resolved = (root_resolved / rel_path).resolve()
-        if resolved == root_resolved or not resolved.is_relative_to(root_resolved):
-            raise ConfigurationError(f"{label} '{rel_path}' escapes directory '{root}'")
-        return resolved
-
-    def resolve_dest_path(self, dest: Path | None, default: Path) -> Path:
-        if dest is None:
-            return default
-        return self.resolve_confined_path(self.deploy_root, dest, "Fetch destination")
-
-    def resolve_git_destination(self, key: str, target_cfg: FetchTargetConfig) -> Path:
-        """
-        Concrete clone destination of an ordinary git fetch target.
-        """
-        return self.resolve_dest_path(target_cfg.dest, self.src_root / key)
-
-    def resolve_shared_repo_destination(self, url: str) -> Path:
-        """
-        Concrete shared bare repository of a worktree git fetch target.
-
-        The bare repo is identified by the fetch URL rather than the fetch key,
-        so different keys or spellings of one repository share it (see
-        :func:`_shared_repo_id`). The shared root lives outside the session, so
-        the URL-derived path must resolve inside it; a URL that would escape the
-        root is rejected.
-        """
-        root = self.session.user_config.deploy_shared_repo_path.resolve()
-        resolved = (root / _shared_repo_id(url)).resolve()
-        if not resolved.is_relative_to(root):
-            raise ConfigurationError(
-                f"Shared repository path derived from URL '{url}' escapes '{root}'"
-            )
-        return resolved
-
-    def resolve_archive_destination(
-        self, key: str, target_cfg: FetchTargetConfig
-    ) -> Path:
-        """
-        Concrete downloaded-file destination of an archive fetch target.
-
-        Mirrors the fetch behavior: an explicit destination that is not an
-        existing directory names the downloaded file itself, while the default
-        destination or an existing directory receives the inferred filename.
-        """
-        filename = _filename_from_url(target_cfg.url, fallback=key)
-        resolved_dest = self.resolve_dest_path(target_cfg.dest, self.downloads_dir)
-        if resolved_dest == self.downloads_dir or resolved_dest.is_dir():
-            return resolved_dest / filename
-        return resolved_dest
-
-    def resolve_cheribuild_bin(self, manifest: DeployManifest | None = None) -> Path:
-        """
-        Locate the cheribuild executable, defaulting to the session deployment.
-        """
-        deploy_cfg = self.session.config.deploy if manifest is None else manifest
-        if deploy_cfg is not None and "cheribuild" in deploy_cfg.fetch:
-            cb_fetch = deploy_cfg.fetch["cheribuild"]
-            cb_dir = self.resolve_dest_path(cb_fetch.dest, self.src_root / "cheribuild")
-            return cb_dir / "cheribuild.py"
-        cb_base = self.session.user_config.cheribuild_path or (
-            self.session.user_config.src_path / "cheribuild"
-        )
-        return cb_base / "cheribuild.py"
-
-    def require_cheribuild_bin(self, manifest: DeployManifest | None = None) -> Path:
-        cb_bin = self.resolve_cheribuild_bin(manifest)
-        if not cb_bin.is_file():
-            raise RuntimeError(f"cheribuild executable not found at {cb_bin}")
-        return cb_bin
-
-    def build_cheribuild_json(self, manifest: DeployManifest) -> dict[str, Any]:
-        base: dict[str, Any] = {
-            "source-root": str(self.src_root),
-            "build-root": str(self.build_root),
-            "output-root": str(self.sdk_root),
-        }
-        for target_cfg in manifest.fetch.values():
-            if (
-                target_cfg.url.startswith("cheribuild://")
-                and target_cfg.dest is not None
-            ):
-                cb_target = target_cfg.url.removeprefix("cheribuild://").strip()
-                src_dir = self.resolve_dest_path(target_cfg.dest, self.src_root)
-                base.setdefault(cb_target, {})["source-directory"] = str(src_dir)
-
-        if manifest.cheribuild is None:
-            return base
-        return _deep_merge_dict(base, dict(manifest.cheribuild.config))
-
-    def write_cheribuild_config(self, cfg_path: Path, manifest: DeployManifest) -> Path:
-        """
-        Write the cheribuild configuration for ``manifest`` to an explicit path.
-
-        Callers pass :attr:`cheribuild_config_path` to update the session
-        configuration, or a path outside the session to stage a read-only query
-        configuration without disturbing the session ``cheribuild.json``.
-        """
-        cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        with cfg_path.open("w") as cfg_file:
-            json.dump(self.build_cheribuild_json(manifest), cfg_file, indent=4)
-            cfg_file.write("\n")
-        return cfg_path
-
-    def query_cheribuild_option(
-        self,
-        option_key: str,
-        cfg_path: Path,
-        manifest: DeployManifest | None = None,
-    ) -> str:
-        cb_bin = self.require_cheribuild_bin(manifest)
-        cmd = [
-            sys.executable,
-            cb_bin,
-            "--config-file",
-            cfg_path,
-            "--get-config-option",
-            option_key,
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if res.returncode != 0:
-            raise RuntimeError(
-                f"Failed to query cheribuild option '{option_key}': {res.stderr.strip()}"
-            )
-        lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
-        if not lines:
-            raise RuntimeError(
-                f"cheribuild returned empty output for option '{option_key}'"
-            )
-        return lines[-1]
-
-    def _resolve_manifest_fetch_destinations(
-        self,
-        manifest: DeployManifest,
-        cfg_path: Path,
-        *,
-        skip_unresolved: bool = False,
-    ) -> dict[str, Path]:
-        """
-        Resolve the concrete destination of every fetch entry in ``manifest``.
-
-        Ordinary git and archive targets resolve from their own configuration. A
-        ``cheribuild://`` target is resolved through a cheribuild query against a
-        configuration staged at ``cfg_path`` outside the session. With
-        ``skip_unresolved``, an entry whose destination cannot be resolved is
-        omitted instead of raising, so it is retained rather than deleted.
-        """
-        destinations: dict[str, Path] = {}
-        cb_cfg_path: Path | None = None
-        for key, target_cfg in manifest.fetch.items():
-            try:
-                if target_cfg.url.startswith("cheribuild://"):
-                    if cb_cfg_path is None:
-                        cb_cfg_path = self.write_cheribuild_config(cfg_path, manifest)
-                    cb_target = target_cfg.url.removeprefix("cheribuild://").strip()
-                    opt_key = f"{cb_target}/source-directory"
-                    destination = Path(
-                        self.query_cheribuild_option(opt_key, cb_cfg_path, manifest)
-                    )
-                elif target_cfg.archive or target_cfg.digest is not None:
-                    destination = self.resolve_archive_destination(key, target_cfg)
-                else:
-                    destination = self.resolve_git_destination(key, target_cfg)
-            except ConfigurationError:
-                # Invalid explicit destinations are configuration errors and
-                # must not be swallowed as unresolved query failures.
-                raise
-            except RuntimeError as ex:
-                if not skip_unresolved:
-                    raise
-                self.logger.warning(
-                    "Cannot resolve fetch destination for '%s' (%s); retaining it",
-                    key,
-                    ex,
-                )
-                continue
-            destinations[key] = destination
-        return destinations
-
-    def resolve_orphan_sources(
-        self,
-        old_manifest: DeployManifest | None,
-        new_manifest: DeployManifest | None,
-    ) -> list[Path]:
-        """
-        Resolve the concrete fetch destinations orphaned by replacing
-        ``old_manifest`` with ``new_manifest``.
-
-        - Destinations produced by the new manifest are retained.
-        - Old destinations the new manifest no longer produces are orphaned.
-        - A same-key URL change orphans the destination even when its path is
-          unchanged (``session update`` is the re-remote path); a revision-only
-          change does not orphan.
-        - Destinations outside the deployment root (or the root itself) are
-          retained rather than deleted.
-        - An old destination that overlaps a retained destination (equal,
-          enclosing, or nested) is protected.
-
-        A ``None`` old manifest has nothing to clean; a ``None`` new manifest
-        clears the whole tree, so no per-fetch cleanup is planned. An
-        unresolvable new destination suppresses all cleanup; an unresolvable old
-        destination is retained. Each manifest's cheribuild config is rebuilt into
-        a temporary file outside the session.
-        """
-        if old_manifest is None or new_manifest is None:
-            return []
-
-        with tempfile.TemporaryDirectory(prefix="benchplot-fetch-cleanup-") as tmp_dir:
-            tmp_root = Path(tmp_dir)
-            try:
-                new_destinations = self._resolve_manifest_fetch_destinations(
-                    new_manifest, tmp_root / "new-cheribuild.json"
-                )
-            except ConfigurationError:
-                raise
-            except RuntimeError as ex:
-                self.logger.warning(
-                    "Cannot resolve new fetch destinations (%s); planning no cleanup",
-                    ex,
-                )
-                return []
-            old_destinations = self._resolve_manifest_fetch_destinations(
-                old_manifest,
-                tmp_root / "old-cheribuild.json",
-                skip_unresolved=True,
-            )
-
-        deploy_root = self.deploy_root.resolve()
-        retained_by_key = {
-            key: path.resolve() for key, path in new_destinations.items()
-        }
-        # Same-key URL change: orphan despite an unchanged path (update is the
-        # re-remote path).
-        url_changed_keys = {
-            key
-            for key, old_cfg in old_manifest.fetch.items()
-            if key in new_manifest.fetch and old_cfg.url != new_manifest.fetch[key].url
-        }
-        orphaned: list[Path] = []
-        seen: set[Path] = set()
-        for key, path in old_destinations.items():
-            resolved = path.resolve()
-            # Only a strict descendant of the deployment root may be removed.
-            if resolved == deploy_root or not resolved.is_relative_to(deploy_root):
-                self.logger.warning(
-                    "Retaining fetch destination for '%s' outside the deployment "
-                    "root: %s",
-                    key,
-                    resolved,
-                )
-                continue
-            if key in url_changed_keys:
-                # Other keys' retained destinations still protect overlaps.
-                protected = any(
-                    resolved.is_relative_to(other) or other.is_relative_to(resolved)
-                    for other_key, other in retained_by_key.items()
-                    if other_key != key
-                )
-                if not protected:
-                    if resolved in seen:
-                        continue
-                    seen.add(resolved)
-                    orphaned.append(resolved)
-                    continue
-            # A retained destination protects an equal, enclosing, or nested old
-            # path from deletion.
-            if any(
-                resolved.is_relative_to(new_path) or new_path.is_relative_to(resolved)
-                for new_path in retained_by_key.values()
-            ):
-                continue
-            if resolved in seen:
-                continue
-            seen.add(resolved)
-            orphaned.append(resolved)
-        return orphaned
-
-    def run_cheribuild(self, cfg_path: Path, args: list[str | Path]) -> None:
-        cb_bin = self.require_cheribuild_bin()
-        cmd: list[str | Path] = [
-            sys.executable,
-            cb_bin,
-            "--config-file",
-            cfg_path,
-            *args,
-        ]
-        self.logger.info("Running cheribuild: %s", " ".join(map(str, cmd)))
-        subprocess.run(cmd, check=True)
-
-    def run_git(
-        self,
-        *args: str | Path,
-        repo_dir: Path | None = None,
-        check: bool = True,
-        capture_output: bool = False,
-    ) -> subprocess.CompletedProcess:
-        """
-        Run a git command, optionally confined to a repository directory.
-        """
-        cmd: list[str | Path] = ["git"]
-        if repo_dir is not None:
-            cmd += ["-C", repo_dir]
-        cmd += list(args)
-        return subprocess.run(
-            cmd, check=check, capture_output=capture_output, text=True
-        )
-
-    def hook_env(
-        self,
-        dist_id: str | None = None,
-        extra_files_dir: Path | None = None,
-        output_path: Path | None = None,
-    ) -> dict[str, str]:
-        env = os.environ.copy()
-        env.update(
-            {
-                "SESSION_ROOT": str(self.session.session_root_path),
-                "DEPLOY_ROOT": str(self.deploy_root),
-                "DEPLOY_SRC_ROOT": str(self.src_root),
-                "DEPLOY_DOWNLOADS": str(self.downloads_dir),
-                "DEPLOY_BUILD_ROOT": str(self.build_root),
-                "DEPLOY_SDK_ROOT": str(self.sdk_root),
-                "DEPLOY_DIST_DIR": str(self.dist_dir),
-                "CHERIBUILD": str(self.resolve_cheribuild_bin()),
-            }
-        )
-        if dist_id is not None:
-            env["DEPLOY_DIST_ID"] = dist_id
-        if extra_files_dir is not None:
-            env["DEPLOY_EXTRA_FILES"] = str(extra_files_dir)
-        if output_path is not None:
-            env["DEPLOY_DIST_OUTPUT"] = str(output_path)
-        return env
-
-    def run_hooks(self, phase: str, commands: list[str], env: dict[str, str]) -> None:
-        for cmd in commands:
-            self.logger.info("Running %s hook: %s", phase, cmd)
-            subprocess.run(cmd, shell=True, cwd=self.deploy_root, env=env, check=True)
-
-
-class DeploySourceFetcher:
-    """
-    Fetch and pin external git repositories, cheribuild targets, and verified archives.
-    """
-
-    def __init__(
-        self, session: Session, context: DeploymentContext, force: bool = False
-    ):
-        self.session = session
-        self.context = context
+    def __init__(self, deployment: SessionDeployment, force: bool = False):
+        self.deployment = deployment
+        self.session = deployment.session
         self.force = force
-        self.logger = new_logger("fetch", parent=context.logger)
+        self.logger = new_logger("fetch", parent=deployment.logger)
         self._used_shared_repos: set[Path] = set()
 
-    def fetch_all(self, manifest: DeployManifest) -> None:
-        fetch_entries = manifest.fetch
-        if "cheribuild" in fetch_entries:
-            self._fetch_single_target(
-                "cheribuild", fetch_entries["cheribuild"], manifest
-            )
-        has_cheribuild = any(
-            key == "cheribuild" or cfg.url.startswith("cheribuild://")
-            for key, cfg in fetch_entries.items()
-        )
-        if has_cheribuild:
-            self.context.write_cheribuild_config(
-                self.context.cheribuild_config_path, manifest
-            )
+    @property
+    def manifest(self) -> DeployManifest:
+        """The deployment manifest of the session being deployed."""
+        return self.deployment.manifest
 
-        for key, target_cfg in fetch_entries.items():
-            if key != "cheribuild":
-                self._fetch_single_target(key, target_cfg, manifest)
+    def fetch_all(self) -> None:
+        for key, target_cfg in self.manifest.fetch.items():
+            self._fetch_target(key, target_cfg)
 
-        self._log_orphaned_shared_repos()
+        self._detect_orphaned_shared_repos()
 
-        if hooks := manifest.command_hooks.get("post_fetch"):
-            self.context.run_hooks("post_fetch", hooks, self.context.hook_env())
+        if hooks := self.manifest.command_hooks.get("post_fetch"):
+            self.deployment.run_hooks("post_fetch", hooks, self.deployment.hook_env())
 
-    def _log_orphaned_shared_repos(self) -> None:
+    def _fetch_target(self, key: str, target_cfg: FetchTargetConfig) -> None:
+        if target_cfg.archive or target_cfg.digest is not None:
+            self._fetch_archive(key, target_cfg)
+        else:
+            self._fetch_git_repo(key, target_cfg)
+
+    def _detect_orphaned_shared_repos(self) -> None:
         """
-        Log shared bare repositories in the shared root that have no registered
+        Detect shared bare repositories in the shared root that have no registered
         worktrees after a prune and were not used by this fetch.
 
-        - Log-only: nothing is ever removed.
+        - Currently log-only: nothing is ever removed.
         - Repositories used by this fetch are skipped.
         - Per-repo inspection failures are logged and skipped.
         """
@@ -744,8 +299,8 @@ class DeploySourceFetcher:
             try:
                 if self._probe_is_bare_repository(candidate) is not True:
                     continue
-                self.context.run_git("worktree", "prune", repo_dir=candidate)
-                listing = self.context.run_git(
+                self.deployment.run_git("worktree", "prune", repo_dir=candidate)
+                listing_code, listing = self.deployment.run_git(
                     "worktree",
                     "list",
                     "--porcelain",
@@ -753,9 +308,9 @@ class DeploySourceFetcher:
                     check=False,
                     capture_output=True,
                 )
-                if listing.returncode != 0 or _porcelain_worktree_count(listing.stdout):
+                if listing_code != 0 or _porcelain_worktree_count(listing):
                     continue
-                origin_res = self.context.run_git(
+                origin_code, origin_out = self.deployment.run_git(
                     "remote",
                     "get-url",
                     "origin",
@@ -763,8 +318,8 @@ class DeploySourceFetcher:
                     check=False,
                     capture_output=True,
                 )
-                origin = origin_res.stdout.strip() if origin_res.returncode == 0 else ""
-            except (OSError, subprocess.CalledProcessError) as ex:
+                origin = origin_out.strip() if origin_code == 0 else ""
+            except (OSError, GitCommandError) as ex:
                 self.logger.warning(
                     "Cannot inspect shared repository '%s' (%s)", candidate, ex
                 )
@@ -776,63 +331,16 @@ class DeploySourceFetcher:
                 origin,
             )
 
-    def _fetch_single_target(
-        self, key: str, target_cfg: FetchTargetConfig, manifest: DeployManifest
-    ) -> None:
-        if target_cfg.url.startswith("cheribuild://"):
-            self._fetch_cheribuild_target(key, target_cfg, manifest)
-        elif target_cfg.archive or target_cfg.digest is not None:
-            self._fetch_archive(key, target_cfg)
-        else:
-            self._fetch_git_repo(key, target_cfg)
-
-    def _fetch_cheribuild_target(
-        self, key: str, target_cfg: FetchTargetConfig, manifest: DeployManifest
-    ) -> None:
-        cb_target = target_cfg.url.removeprefix("cheribuild://").strip()
-        cfg_path = self.context.write_cheribuild_config(
-            self.context.cheribuild_config_path, manifest
-        )
-        opt_key = f"{cb_target}/source-directory"
-        src_dir = Path(self.context.query_cheribuild_option(opt_key, cfg_path))
-
-        cached = self._check_cached_git_revision(key, target_cfg.revision, src_dir)
-        if cached is not None:
-            target_cfg.revision = cached
-            return
-
-        need_clone = (
-            not self._is_git_repository(src_dir)
-            or self._resolve_git_commit(src_dir, target_cfg.revision) is None
-        )
-        if need_clone:
-            fetch_flags = [
-                "--force",
-                "--skip-configure",
-                "--skip-build",
-                "--skip-install",
-            ]
-            self.context.run_cheribuild(cfg_path, [*fetch_flags, cb_target])
-            src_dir = Path(self.context.query_cheribuild_option(opt_key, cfg_path))
-
-        target_cfg.revision = self._checkout_pinned_revision(
-            src_dir, target_cfg.revision, force_fetch=self.force and not need_clone
-        )
-
-    def _fetch_archive(self, key: str, target_cfg: FetchTargetConfig) -> None:
-        dest_file = self.context.resolve_archive_destination(key, target_cfg)
+    def _fetch_archive(self, key: str, target_cfg: FetchTargetConfig):
+        dest_file = self.deployment.resolve_archive_destination(key, target_cfg)
 
         algo, expected_hex = _parse_digest_spec(target_cfg.digest)
         if not self.force and dest_file.is_file():
-            actual_hex = _compute_file_digest(dest_file, algo).lower()
-            if actual_hex == expected_hex:
+            hex_digest = _compute_file_digest(dest_file, algo)
+            if hex_digest == expected_hex:
                 self.logger.info(
-                    "Skipping download '%s': '%s' already verified (%s)",
-                    key,
-                    dest_file,
-                    algo,
+                    "Skipping download '%s': '%s' up to date", key, dest_file
                 )
-                target_cfg.digest = f"{algo}:{actual_hex}"
                 return
 
         self.logger.info(
@@ -840,34 +348,30 @@ class DeploySourceFetcher:
         )
         dest_file.parent.mkdir(parents=True, exist_ok=True)
         part_path = dest_file.with_name(f"{dest_file.name}.part")
-        hasher = hashlib.new(algo)
         try:
-            with (
-                urllib.request.urlopen(target_cfg.url) as response,
-                part_path.open("wb") as out_file,
-            ):
-                while chunk := response.read(_HASH_CHUNK_SIZE):
-                    out_file.write(chunk)
-                    hasher.update(chunk)
-            actual_hex = hasher.hexdigest().lower()
-            if actual_hex != expected_hex:
-                raise RuntimeError(
-                    f"Digest mismatch for '{key}' ({target_cfg.url}): "
-                    f"expected {algo}:{expected_hex}, got {algo}:{actual_hex}"
+            urllib.request.urlretrieve(target_cfg.url, part_path)
+            hex_digest = _compute_file_digest(part_path, algo)
+            if hex_digest != expected_hex:
+                self.logger.error(
+                    "Digest mismatch for '%s' (%s): expected %s, got %s (%s)",
+                    key,
+                    target_cfg.url,
+                    expected_hex,
+                    hex_digest,
+                    algo,
                 )
+                raise RuntimeError("Digest mismatch")
             part_path.replace(dest_file)
         except Exception:
             part_path.unlink(missing_ok=True)
             raise
 
-        target_cfg.digest = f"{algo}:{actual_hex}"
-
-    def _fetch_git_repo(self, key: str, target_cfg: FetchTargetConfig) -> None:
+    def _fetch_git_repo(self, key: str, target_cfg: FetchTargetConfig):
         if target_cfg.use_worktree:
             self._fetch_git_repo_worktree(key, target_cfg)
             return
 
-        repo_dir = self.context.resolve_git_destination(key, target_cfg)
+        repo_dir = self.deployment.resolve_git_destination(key, target_cfg)
         repo_exists = self._is_git_repository(repo_dir)
         if repo_exists:
             # Check the origin before the cached-SHA skip: a repo at the right
@@ -884,15 +388,15 @@ class DeploySourceFetcher:
 
         if not repo_exists:
             self.logger.info("Cloning '%s' (%s) into %s", key, target_cfg.url, repo_dir)
-            self.context.run_git("clone", "--no-checkout", target_cfg.url, repo_dir)
+            self.deployment.run_git("clone", "--no-checkout", target_cfg.url, repo_dir)
 
         target_cfg.revision = self._checkout_pinned_revision(
             repo_dir, target_cfg.revision, force_fetch=self.force and repo_exists
         )
 
     def _fetch_git_repo_worktree(self, key: str, target_cfg: FetchTargetConfig) -> None:
-        checkout = self.context.resolve_git_destination(key, target_cfg)
-        bare = self.context.resolve_shared_repo_destination(target_cfg.url)
+        checkout = self.deployment.resolve_git_destination(key, target_cfg)
+        bare = self.deployment.resolve_shared_repo_destination(target_cfg.url)
         self._used_shared_repos.add(bare)
 
         bare_exists = self._probe_is_bare_repository(bare)
@@ -939,8 +443,8 @@ class DeploySourceFetcher:
             self.logger.info(
                 "Creating shared bare repository for '%s' at %s", key, bare
             )
-            self.context.run_git("init", "--bare", bare)
-            self.context.run_git(
+            self.deployment.run_git("init", "--bare", bare)
+            self.deployment.run_git(
                 "remote", "add", "origin", target_cfg.url, repo_dir=bare
             )
         # A freshly created bare repo is necessarily empty, so fetch immediately
@@ -982,7 +486,7 @@ class DeploySourceFetcher:
             detail = "it is a foreign worktree"
 
         if detail is None:
-            self.context.run_git("checkout", "--detach", commit, repo_dir=checkout)
+            self.deployment.run_git("checkout", "--detach", commit, repo_dir=checkout)
             return
 
         raise RuntimeError(
@@ -995,13 +499,13 @@ class DeploySourceFetcher:
     ) -> None:
         # Stale worktree admin entries from rmtree'd sessions are pruned before
         # the add; the prune is a cheap no-op on a clean repo.
-        self.context.run_git("worktree", "prune", repo_dir=bare)
+        self.deployment.run_git("worktree", "prune", repo_dir=bare)
         try:
-            self.context.run_git(
+            self.deployment.run_git(
                 "worktree", "add", "--detach", checkout, commit, repo_dir=bare
             )
             return
-        except subprocess.CalledProcessError as err:
+        except GitCommandError as err:
             self.logger.error(
                 "Failed to create worktree '%s' at %s (%s); "
                 "pruning stale metadata and retrying",
@@ -1009,8 +513,8 @@ class DeploySourceFetcher:
                 checkout,
                 err,
             )
-            self.context.run_git("worktree", "prune", repo_dir=bare)
-            self.context.run_git(
+            self.deployment.run_git("worktree", "prune", repo_dir=bare)
+            self.deployment.run_git(
                 "worktree", "add", "--detach", checkout, commit, repo_dir=bare
             )
 
@@ -1019,7 +523,7 @@ class DeploySourceFetcher:
         Absolute git directory of the repository at ``repo_dir`` via git
         plumbing, or None when it is not a git repository.
         """
-        res = self.context.run_git(
+        res_code, git_dir = self.deployment.run_git(
             "rev-parse",
             "--path-format=absolute",
             "--git-dir",
@@ -1027,9 +531,9 @@ class DeploySourceFetcher:
             check=False,
             capture_output=True,
         )
-        if res.returncode != 0:
+        if res_code != 0:
             return None
-        value = res.stdout.strip()
+        value = git_dir.strip()
         return Path(value) if value else None
 
     def _probe_git_common_dir(self, repo_dir: Path) -> Path | None:
@@ -1038,7 +542,7 @@ class DeploySourceFetcher:
         main repository for a linked worktree), or None when it is not a git
         repository.
         """
-        res = self.context.run_git(
+        res_code, common_dir = self.deployment.run_git(
             "rev-parse",
             "--path-format=absolute",
             "--git-common-dir",
@@ -1046,9 +550,9 @@ class DeploySourceFetcher:
             check=False,
             capture_output=True,
         )
-        if res.returncode != 0:
+        if res_code != 0:
             return None
-        value = res.stdout.strip()
+        value = common_dir.strip()
         return Path(value) if value else None
 
     def _is_git_repository(self, repo_dir: Path) -> bool:
@@ -1059,19 +563,19 @@ class DeploySourceFetcher:
         Whether ``repo_dir`` is a bare repository via git plumbing, or None when
         it is not a git repository at all.
         """
-        res = self.context.run_git(
+        res_code, out = self.deployment.run_git(
             "rev-parse",
             "--is-bare-repository",
             repo_dir=repo_dir,
             check=False,
             capture_output=True,
         )
-        if res.returncode != 0:
+        if res_code != 0:
             return None
-        return res.stdout.strip() == "true"
+        return out.strip() == "true"
 
     def _require_matching_origin(self, key: str, repo_dir: Path, url: str) -> None:
-        res = self.context.run_git(
+        res_code, origin_out = self.deployment.run_git(
             "remote",
             "get-url",
             "origin",
@@ -1079,7 +583,7 @@ class DeploySourceFetcher:
             check=False,
             capture_output=True,
         )
-        origin = res.stdout.strip() if res.returncode == 0 else ""
+        origin = origin_out.strip() if res_code == 0 else ""
         if origin == url:
             return
         existing = f"origin '{origin}'" if origin else "no origin remote"
@@ -1106,7 +610,7 @@ class DeploySourceFetcher:
         return None
 
     def _git_rev_parse(self, repo_dir: Path, rev: str) -> str | None:
-        res = self.context.run_git(
+        res_code, rev_out = self.deployment.run_git(
             "rev-parse",
             "--verify",
             "--quiet",
@@ -1115,9 +619,9 @@ class DeploySourceFetcher:
             check=False,
             capture_output=True,
         )
-        if res.returncode != 0:
+        if res_code != 0:
             return None
-        return res.stdout.strip() or None
+        return rev_out.strip() or None
 
     def _resolve_git_commit(self, repo_dir: Path, revision: str) -> str | None:
         return self._git_rev_parse(
@@ -1125,14 +629,14 @@ class DeploySourceFetcher:
         ) or self._git_rev_parse(repo_dir, f"origin/{revision}^{{commit}}")
 
     def _is_shallow_repo(self, repo_dir: Path) -> bool:
-        res = self.context.run_git(
+        res_code, out = self.deployment.run_git(
             "rev-parse",
             "--is-shallow-repository",
             repo_dir=repo_dir,
             check=False,
             capture_output=True,
         )
-        return res.returncode == 0 and res.stdout.strip() == "true"
+        return res_code == 0 and out.strip() == "true"
 
     def _resolve_pinned_commit(
         self, repo_dir: Path, revision: str, force_fetch: bool
@@ -1146,7 +650,7 @@ class DeploySourceFetcher:
             commit = self._resolve_git_commit(repo_dir, revision)
 
         if commit is None:
-            fetch_rev = self.context.run_git(
+            fetch_code, _ = self.deployment.run_git(
                 "fetch",
                 "origin",
                 revision,
@@ -1154,7 +658,7 @@ class DeploySourceFetcher:
                 check=False,
                 capture_output=True,
             )
-            if fetch_rev.returncode == 0:
+            if fetch_code == 0:
                 commit = self._git_rev_parse(repo_dir, "FETCH_HEAD^{commit}")
 
         if commit is None:
@@ -1167,7 +671,7 @@ class DeploySourceFetcher:
         self, repo_dir: Path, revision: str, force_fetch: bool
     ) -> str:
         commit = self._resolve_pinned_commit(repo_dir, revision, force_fetch)
-        self.context.run_git("checkout", "--detach", commit, repo_dir=repo_dir)
+        self.deployment.run_git("checkout", "--detach", commit, repo_dir=repo_dir)
         resolved = self._git_rev_parse(repo_dir, "HEAD")
         if resolved is None:
             raise RuntimeError(f"Failed to determine HEAD commit in {repo_dir}")
@@ -1177,7 +681,7 @@ class DeploySourceFetcher:
         args = ["fetch", "--all", "--tags", "--force", "--prune"]
         if self._is_shallow_repo(repo_dir):
             args.append("--unshallow")
-        self.context.run_git(*args, repo_dir=repo_dir)
+        self.deployment.run_git(*args, repo_dir=repo_dir)
 
 
 class DeployBuilder:
@@ -1185,31 +689,30 @@ class DeployBuilder:
     Generate cheribuild configuration and execute configured cheribuild targets.
     """
 
-    def __init__(
-        self, session: Session, context: DeploymentContext, force: bool = False
-    ):
-        self.session = session
-        self.context = context
+    def __init__(self, deployment: SessionDeployment, force: bool = False):
+        self.deployment = deployment
         self.force = force
-        self.logger = new_logger("build", parent=context.logger)
+        self.logger = new_logger("build", parent=deployment.logger)
 
-    def build(self, manifest: DeployManifest) -> None:
-        hook_env = self.context.hook_env()
-        self.context.run_hooks(
-            "pre_build", manifest.command_hooks.get("pre_build", []), hook_env
+    @property
+    def manifest(self) -> DeployManifest:
+        """The deployment manifest of the session being deployed."""
+        return self.deployment.manifest
+
+    def build(self) -> None:
+        hook_env = self.deployment.hook_env()
+        self.deployment.run_hooks(
+            "pre_build", self.manifest.command_hooks.get("pre_build", []), hook_env
         )
 
-        cb_cfg = manifest.cheribuild
+        cb_cfg = self.manifest.cheribuild
         if cb_cfg is not None and cb_cfg.targets:
-            cfg_path = self.context.write_cheribuild_config(
-                self.context.cheribuild_config_path, manifest
-            )
-            self.context.run_cheribuild(
-                cfg_path, ["--force", "--skip-update", *cb_cfg.targets]
+            self.deployment.run_cheribuild(
+                ["--force", "--skip-update", *cb_cfg.targets]
             )
 
-        self.context.run_hooks(
-            "post_build", manifest.command_hooks.get("post_build", []), hook_env
+        self.deployment.run_hooks(
+            "post_build", self.manifest.command_hooks.get("post_build", []), hook_env
         )
 
 
@@ -1218,45 +721,42 @@ class DeployDistAssembler:
     Stage extra-files overlays and assemble deployable disk images or rootfs archives.
     """
 
-    def __init__(
-        self, session: Session, context: DeploymentContext, force: bool = False
-    ):
-        self.session = session
-        self.context = context
+    def __init__(self, deployment: SessionDeployment, force: bool = False):
+        self.deployment = deployment
+        self.session = deployment.session
         self.force = force
-        self.logger = new_logger("dist", parent=context.logger)
+        self.logger = new_logger("dist", parent=deployment.logger)
 
-    def assemble(
-        self, manifest: DeployManifest, dist_targets: list[str] | None = None
-    ) -> None:
+    @property
+    def manifest(self) -> DeployManifest:
+        """The deployment manifest of the session being deployed."""
+        return self.deployment.manifest
+
+    def assemble(self, dist_targets: list[str] | None = None) -> None:
         if dist_targets is not None:
             selected_ids = dist_targets
         else:
-            selected_ids = list(manifest.dist.keys())
+            selected_ids = list(self.manifest.dist.keys())
         if not selected_ids:
             return
 
         autorun_flags = {}
         needs_scripts = False
         for dist_id in selected_ids:
-            dist_cfg = manifest.dist[dist_id]
-            autorun_flags[dist_id] = self._should_enable_autorun(
-                dist_id, dist_cfg, manifest
-            )
+            dist_cfg = self.manifest.dist[dist_id]
+            autorun_flags[dist_id] = self._should_enable_autorun(dist_id, dist_cfg)
             if dist_cfg.bundle_session or autorun_flags[dist_id]:
                 needs_scripts = True
         if needs_scripts:
-            self._ensure_session_scripts(manifest)
+            self._ensure_session_scripts()
 
-        cb_json = self.context.build_cheribuild_json(manifest)
-        deploy_root_resolved = self.context.deploy_root.resolve()
+        cb_json = self.deployment.build_cheribuild_json(self.manifest)
+        deploy_root_resolved = self.deployment.deploy_root.resolve()
         for dist_id in selected_ids:
-            dist_cfg = manifest.dist[dist_id]
+            dist_cfg = self.manifest.dist[dist_id]
             output_path = self._resolve_dist_output_path(dist_id, dist_cfg.strategy)
             relative_path = output_path.relative_to(deploy_root_resolved)
-            dist_hash = self._compute_dist_config_hash(
-                dist_id, dist_cfg, cb_json, manifest
-            )
+            dist_hash = self._compute_dist_config_hash(dist_id, dist_cfg, cb_json)
 
             if (
                 not self.force
@@ -1272,24 +772,23 @@ class DeployDistAssembler:
                 )
                 continue
 
-            extra_files_dir = self.context.extra_files_root / dist_id
+            extra_files_dir = self.deployment.extra_files_root / dist_id
             self._prepare_extra_files_dir(
                 extra_files_dir,
-                manifest,
                 dist_cfg.bundle_session,
                 autorun_flags[dist_id],
             )
-            hook_env = self.context.hook_env(dist_id, extra_files_dir, output_path)
-            self.context.run_hooks(
+            hook_env = self.deployment.hook_env(dist_id, extra_files_dir, output_path)
+            self.deployment.run_hooks(
                 "pre_dist", dist_cfg.command_hooks.get("pre_dist", []), hook_env
             )
             self._assemble_dist_artefact(
-                dist_id, dist_cfg, extra_files_dir, output_path, manifest
+                dist_id, dist_cfg, extra_files_dir, output_path
             )
-            self.context.run_hooks(
+            self.deployment.run_hooks(
                 "post_dist", dist_cfg.command_hooks.get("post_dist", []), hook_env
             )
-            manifest.dist[dist_id] = AssembledDistTargetConfig(
+            self.manifest.dist[dist_id] = AssembledDistTargetConfig(
                 strategy=dist_cfg.strategy,
                 bundle_session=dist_cfg.bundle_session,
                 enable_autorun=dist_cfg.enable_autorun,
@@ -1303,14 +802,12 @@ class DeployDistAssembler:
     ) -> Path:
         ext = "img" if strategy.handler == DistHandler.CHERIBUILD else "tar.zst"
         name = Path(strategy.output_name or f"{dist_id}.{ext}")
-        return self.context.resolve_confined_path(
-            self.context.dist_dir, name, "Dist output_name"
+        return self.deployment.resolve_confined_path(
+            self.deployment.dist_dir, name, "Dist output_name"
         )
 
-    def _should_enable_autorun(
-        self, dist_id: str, dist_cfg: DistTargetConfig, manifest: DeployManifest
-    ) -> bool:
-        mode = manifest.autorun.mode
+    def _should_enable_autorun(self, dist_id: str, dist_cfg: DistTargetConfig) -> bool:
+        mode = self.manifest.autorun.mode
         if dist_cfg.enable_autorun is None:
             return mode != AutorunMode.MANUAL
         if dist_cfg.enable_autorun and mode == AutorunMode.MANUAL:
@@ -1319,7 +816,7 @@ class DeployDistAssembler:
             )
         return dist_cfg.enable_autorun
 
-    def _session_scripts_ready(self, manifest: DeployManifest) -> bool:
+    def _session_scripts_ready(self) -> bool:
         data_root = self.session.get_data_root_path()
         if not data_root.is_dir():
             return False
@@ -1327,15 +824,15 @@ class DeployDistAssembler:
             b.get_run_script_path().is_file() for b in self.session.all_benchmarks()
         ):
             return False
-        if not manifest.system:
+        if not self.manifest.system:
             return True
-        need_autorun = any(s.autorun is not None for s in manifest.system)
+        need_autorun = any(s.autorun is not None for s in self.manifest.system)
         return any(data_root.glob("run-target-*.sh")) and (
             not need_autorun or (data_root / "auto-run.sh").is_file()
         )
 
-    def _ensure_session_scripts(self, manifest: DeployManifest) -> None:
-        if self._session_scripts_ready(manifest):
+    def _ensure_session_scripts(self) -> None:
+        if self._session_scripts_ready():
             return
         self.logger.info("Generating session scripts before bundling...")
         scheduler = self.session.make_scheduler()
@@ -1350,7 +847,6 @@ class DeployDistAssembler:
         dist_id: str,
         dist_cfg: DistTargetConfig,
         cheribuild_json: dict[str, Any],
-        manifest: DeployManifest,
     ) -> str:
         base_cfg = DistTargetConfig(
             strategy=dist_cfg.strategy,
@@ -1359,7 +855,7 @@ class DeployDistAssembler:
             command_hooks=dist_cfg.command_hooks,
         )
         fetch_fingerprints = {}
-        for key, rec in sorted(manifest.fetch.items()):
+        for key, rec in sorted(self.manifest.fetch.items()):
             fetch_fingerprints[key] = {
                 "url": rec.url,
                 "revision": rec.revision,
@@ -1367,13 +863,13 @@ class DeployDistAssembler:
             }
 
         system_configs = []
-        for sys_entry in manifest.system:
+        for sys_entry in self.manifest.system:
             if sys_entry.run_on == dist_id:
                 system_configs.append(sys_entry.schema().dump(sys_entry))
 
         payload = {
             "dist_cfg": base_cfg.schema().dump(base_cfg),
-            "autorun": manifest.autorun.schema().dump(manifest.autorun),
+            "autorun": self.manifest.autorun.schema().dump(self.manifest.autorun),
             "remote_session_path": str(self.session.config.remote_session_path),
             "cheribuild_json": cheribuild_json,
             "fetch": fetch_fingerprints,
@@ -1393,7 +889,6 @@ class DeployDistAssembler:
     def _prepare_extra_files_dir(
         self,
         extra_files_dir: Path,
-        manifest: DeployManifest,
         bundle_session: bool,
         enable_autorun: bool,
     ) -> None:
@@ -1404,9 +899,7 @@ class DeployDistAssembler:
         if bundle_session:
             _stage_session_bundle(self.session, extra_files_dir, guest_rel)
         if enable_autorun:
-            _stage_autorun_files(
-                self.session, extra_files_dir, guest_rel, manifest, self.logger
-            )
+            _stage_autorun_files(self.session, extra_files_dir, guest_rel, self.logger)
 
     def _assemble_dist_artefact(
         self,
@@ -1414,14 +907,10 @@ class DeployDistAssembler:
         dist_cfg: DistTargetConfig,
         extra_files_dir: Path,
         output_path: Path,
-        manifest: DeployManifest,
     ) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         strategy = dist_cfg.strategy
         if strategy.handler == DistHandler.CHERIBUILD:
-            cfg_path = self.context.write_cheribuild_config(
-                self.context.cheribuild_config_path, manifest
-            )
             cb_target = strategy.target
             args: list[str | Path] = [
                 "--force",
@@ -1432,35 +921,87 @@ class DeployDistAssembler:
                 output_path,
                 cb_target,
             ]
-            self.context.run_cheribuild(cfg_path, args)
+            self.deployment.run_cheribuild(args)
         elif strategy.handler == DistHandler.BSD_ROOTFS_ARCHIVE:
-            _assemble_bsd_rootfs_archive(
-                self.context,
-                dist_id,
-                strategy.target,
-                extra_files_dir,
-                output_path,
-                manifest,
-                self.logger,
+            self._assemble_bsd_rootfs_archive(
+                dist_id, strategy.target, extra_files_dir, output_path
             )
         else:
             raise ConfigurationError(f"Unsupported dist handler '{strategy.handler}'")
+
+    def _assemble_bsd_rootfs_archive(
+        self,
+        dist_id: str,
+        target: str,
+        extra_files_dir: Path,
+        output_path: Path,
+    ):
+        target_path = Path(target)
+        if target_path.is_absolute():
+            rootfs_dir = target_path
+        else:
+            rootfs_dir = Path(
+                self.deployment.query_cheribuild_option(f"{target}/install-directory")
+            )
+        if not rootfs_dir.is_dir():
+            self.logger.error(
+                "Rootfs directory for '%s' does not exist: %s", dist_id, rootfs_dir
+            )
+            raise RuntimeError(f"Missing roofts directory for '{dist_id}'")
+
+        bsdtar_bin = resolve_system_command("bsdtar", logger=self.logger)
+        abs_rootfs = rootfs_dir.resolve()
+        tar_args = _resolve_metalog_args(abs_rootfs)
+
+        tmp_output = output_path.with_name(f".tmp.{output_path.name}")
+        mtree_path = self.deployment.extra_files_root / f"{dist_id}.mtree"
+        try:
+            if _write_extra_files_mtree(extra_files_dir, mtree_path):
+                tar_args.append(f"@{mtree_path}")
+            cmd = [bsdtar_bin, "-a", "-cf", tmp_output, "-C", abs_rootfs, *tar_args]
+            self.logger.info("Archiving rootfs %s -> %s", abs_rootfs, output_path)
+            subprocess.run(cmd, check=True)
+            tmp_output.replace(output_path)
+        except Exception:
+            tmp_output.unlink(missing_ok=True)
+            raise
+        finally:
+            mtree_path.unlink(missing_ok=True)
 
 
 class SessionDeployment:
     """
     Coordinate source fetching, cheribuild target builds, and deployable image/archive
     assembly for a benchmark session.
+
+    Owns the session deployment directory layout, the hook environment, and the
+    git/cheribuild execution helpers shared by the fetch, build, and dist
+    strategy objects it constructs.
     """
 
     def __init__(self, session: Session, force: bool = False):
         self.session = session
         self.force = force
         self.logger = new_logger("deploy", parent=session.logger)
-        self.context = DeploymentContext.from_session(session)
-        self.fetcher = DeploySourceFetcher(session, self.context, force)
-        self.builder = DeployBuilder(session, self.context, force)
-        self.assembler = DeployDistAssembler(session, self.context, force)
+
+        deploy_root = session.get_deploy_root_path()
+        self.deploy_root = deploy_root
+        self.src_root = deploy_root / "src"
+        self.downloads_dir = deploy_root / "downloads"
+        self.build_root = deploy_root / "build"
+        self.sdk_root = deploy_root / "cherisdk"
+        self.extra_files_root = deploy_root / "extra-files"
+        self.dist_dir = deploy_root / "dist"
+        self.cheribuild_config_path = deploy_root / "cheribuild.json"
+
+        self.src_manager = DeploySourceManager(self, force)
+        self.builder = DeployBuilder(self, force)
+        self.assembler = DeployDistAssembler(self, force)
+
+    @property
+    def manifest(self) -> DeployManifest:
+        """The deployment manifest of the deployed session."""
+        return self.session.config.deploy
 
     def deploy(
         self,
@@ -1470,51 +1011,350 @@ class SessionDeployment:
         dist_targets: list[str] | None = None,
     ) -> DeployManifest | None:
         manifest = self.session.config.deploy
-        self._validate_dist_targets(manifest, dist_targets)
-        if not self._has_deployment_actions(manifest):
-            self.logger.info(
+        if manifest is None:
+            self.logger.warning(
+                "Session has no deploymend configuration, nothing to do"
+            )
+            return None
+        self._validate_dist_targets(dist_targets)
+        if not self._has_deployment_actions():
+            self.logger.warning(
                 "Session %s has no deployment actions configured, nothing to do",
                 self.session.name,
             )
             return None
 
-        if isinstance(manifest, DeployConfig):
-            manifest = DeployManifest.from_deploy_config(manifest)
-            self.session.config.deploy = manifest
-
-        self.context.ensure_dirs()
+        self.ensure_dir_tree()
+        # Regenerate the session cheribuild.json once, before any phase: the
+        # build and dist phases rely on it existing and being current.
+        self.write_cheribuild_config(self.cheribuild_config_path, manifest)
         if not skip_fetch:
-            self.fetcher.fetch_all(manifest)
+            self.src_manager.fetch_all()
             self.session.write_config()
         if not skip_build:
-            self.builder.build(manifest)
+            self.builder.build()
             self.session.write_config()
         if not skip_dist:
-            self.assembler.assemble(manifest, dist_targets)
+            self.assembler.assemble(dist_targets)
             self.session.write_config()
         return manifest
 
-    def _has_deployment_actions(
-        self, deploy_cfg: DeployConfig | DeployManifest | None
-    ) -> bool:
-        if deploy_cfg is None:
-            return False
+    def ensure_dir_tree(self):
+        dirs = [
+            self.deploy_root,
+            self.src_root,
+            self.downloads_dir,
+            self.build_root,
+            self.sdk_root,
+            self.extra_files_root,
+            self.dist_dir,
+        ]
+        for dir_path in dirs:
+            dir_path.mkdir(parents=True, exist_ok=True)
+
+    def _has_deployment_actions(self) -> bool:
+        assert self.manifest is not None
         return bool(
-            deploy_cfg.fetch
-            or deploy_cfg.cheribuild is not None
-            or deploy_cfg.dist
-            or any(deploy_cfg.command_hooks.values())
+            self.manifest.fetch
+            or self.manifest.cheribuild is not None
+            or self.manifest.dist
+            or any(self.manifest.command_hooks.values())
         )
 
-    def _validate_dist_targets(
-        self,
-        deploy_cfg: DeployConfig | DeployManifest | None,
-        dist_targets: list[str] | None,
-    ) -> None:
+    def _validate_dist_targets(self, dist_targets: list[str] | None):
         if dist_targets is None:
             return
-        configured = deploy_cfg.dist if deploy_cfg is not None else {}
+        configured = self.manifest.dist
         if unknown := [target for target in dist_targets if target not in configured]:
             raise ConfigurationError(
                 f"Unknown deployment dist target(s): {', '.join(unknown)}"
             )
+
+    def resolve_confined_path(self, root: Path, rel_path: Path, label: str) -> Path:
+        if rel_path.is_absolute():
+            raise ConfigurationError(
+                f"{label} '{rel_path}' must be a relative path inside '{root}'"
+            )
+        root_resolved = root.resolve()
+        resolved = (root_resolved / rel_path).resolve()
+        if resolved == root_resolved or not resolved.is_relative_to(root_resolved):
+            raise ConfigurationError(f"{label} '{rel_path}' escapes directory '{root}'")
+        return resolved
+
+    def resolve_dest_path(self, dest: Path | None, default: Path) -> Path:
+        if dest is None:
+            return default
+        return self.resolve_confined_path(self.deploy_root, dest, "Fetch destination")
+
+    def resolve_git_destination(self, key: str, target_cfg: FetchTargetConfig) -> Path:
+        """
+        XXX-AM: move to SourceManager, there is no point in having it here.
+
+        Concrete clone destination of an ordinary git fetch target.
+        """
+        return self.resolve_dest_path(target_cfg.dest, self.src_root / key)
+
+    def resolve_shared_repo_destination(self, url: str) -> Path:
+        """
+        XXX-AM: move to SourceManager, there is no point in having it here.
+
+        Concrete shared bare repository of a worktree git fetch target.
+
+        The bare repo is identified by the fetch URL rather than the fetch key,
+        so different keys or spellings of one repository share it (see
+        :func:`_shared_repo_id`). The shared root lives outside the session, so
+        the URL-derived path must resolve inside it; a URL that would escape the
+        root is rejected.
+        """
+        root = self.session.user_config.deploy_shared_repo_path.resolve()
+        resolved = (root / _shared_repo_id(url)).resolve()
+        if not resolved.is_relative_to(root):
+            raise ConfigurationError(
+                f"Shared repository path derived from URL '{url}' escapes '{root}'"
+            )
+        return resolved
+
+    def resolve_archive_destination(
+        self, key: str, target_cfg: FetchTargetConfig
+    ) -> Path:
+        """
+        XXX-AM: move to SourceManager, there is no point in having it here.
+
+        Determine downloaded-file destination of an archive fetch target.
+
+        An explicit destination that is not an existing directory names the
+        downloaded file itself, while the default destination or an
+        existing directory receives the inferred filename.
+        """
+        filename = _filename_from_url(target_cfg.url, fallback=key)
+        resolved_dest = self.resolve_dest_path(target_cfg.dest, self.downloads_dir)
+        if resolved_dest == self.downloads_dir or resolved_dest.is_dir():
+            return resolved_dest / filename
+        return resolved_dest
+
+    def resolve_cheribuild_bin(self) -> Path:
+        """
+        Locate the cheribuild executable: the fetched session copy when the
+        manifest fetches cheribuild, else the user-configured source tree.
+        """
+        if self.manifest is not None and "cheribuild" in self.manifest.fetch:
+            cb_fetch = self.manifest.fetch["cheribuild"]
+            cb_dir = self.resolve_dest_path(cb_fetch.dest, self.src_root / "cheribuild")
+            return cb_dir / "cheribuild.py"
+        cb_base = self.session.user_config.cheribuild_path or (
+            self.session.user_config.src_path / "cheribuild"
+        )
+        return cb_base / "cheribuild.py"
+
+    def require_cheribuild_bin(self) -> Path:
+        cb_bin = self.resolve_cheribuild_bin()
+        if not cb_bin.is_file():
+            raise RuntimeError(f"cheribuild executable not found at {cb_bin}")
+        return cb_bin
+
+    def build_cheribuild_json(self, manifest: DeployManifest) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "source-root": str(self.src_root),
+            "build-root": str(self.build_root),
+            "output-root": str(self.sdk_root),
+        }
+        if manifest.cheribuild is None:
+            return base
+        return _deep_merge_dict(base, dict(manifest.cheribuild.config))
+
+    def write_cheribuild_config(self, cfg_path: Path, manifest: DeployManifest) -> Path:
+        """
+        Write the cheribuild configuration for ``manifest`` to an explicit path.
+
+        Callers pass :attr:`cheribuild_config_path` to regenerate the session
+        ``cheribuild.json`` from the current manifest.
+        """
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        with cfg_path.open("w") as cfg_file:
+            json.dump(self.build_cheribuild_json(manifest), cfg_file, indent=4)
+            cfg_file.write("\n")
+        return cfg_path
+
+    def query_cheribuild_option(self, option_key: str) -> str:
+        cb_config = self.cheribuild_config_path
+        cb_bin = self.require_cheribuild_bin()
+        cmd = [
+            sys.executable,
+            cb_bin,
+            "--config-file",
+            cb_config,
+            "--get-config-option",
+            option_key,
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"Failed to query cheribuild option '{option_key}': {res.stderr.strip()}"
+            )
+        lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        if not lines:
+            raise RuntimeError(
+                f"cheribuild returned empty output for option '{option_key}'"
+            )
+        return lines[-1]
+
+    def _resolve_manifest_fetch_destinations(
+        self,
+        manifest: DeployManifest,
+    ) -> dict[str, Path]:
+        """
+        Resolve the concrete destination of every fetch entry in ``manifest``.
+
+        Git and archive targets resolve from their own configuration; an invalid
+        explicit destination raises :class:`ConfigurationError`.
+        """
+        destinations: dict[str, Path] = {}
+        for key, target_cfg in manifest.fetch.items():
+            if target_cfg.archive or target_cfg.digest is not None:
+                destination = self.resolve_archive_destination(key, target_cfg)
+            else:
+                destination = self.resolve_git_destination(key, target_cfg)
+            destinations[key] = destination
+        return destinations
+
+    def resolve_orphan_sources(
+        self,
+        old_manifest: DeployManifest | None,
+        new_manifest: DeployManifest | None,
+    ) -> list[Path]:
+        """
+        Resolve the concrete fetch destinations orphaned by replacing
+        ``old_manifest`` with ``new_manifest``.
+
+        - Destinations produced by the new manifest are retained.
+        - Old destinations the new manifest no longer produces are orphaned.
+        - A same-key URL change orphans the destination even when its path is
+          unchanged (``session update`` is the re-remote path); a revision-only
+          change does not orphan.
+        - An old destination that overlaps a retained destination (equal,
+          enclosing, or nested) is protected.
+
+        A ``None`` old manifest has nothing to clean; a ``None`` new manifest
+        clears the whole tree, so no per-fetch cleanup is planned. Fetch
+        destinations resolve inside the deployment root; an invalid explicit
+        destination raises :class:`ConfigurationError`.
+        """
+        if old_manifest is None or new_manifest is None:
+            return []
+
+        new_destinations = self._resolve_manifest_fetch_destinations(new_manifest)
+        old_destinations = self._resolve_manifest_fetch_destinations(old_manifest)
+
+        retained_by_key = {
+            key: path.resolve() for key, path in new_destinations.items()
+        }
+        # Same-key URL change: orphan despite an unchanged path (update is the
+        # re-remote path).
+        url_changed_keys = {
+            key
+            for key, old_cfg in old_manifest.fetch.items()
+            if key in new_manifest.fetch and old_cfg.url != new_manifest.fetch[key].url
+        }
+        orphaned: list[Path] = []
+        seen: set[Path] = set()
+        for key, path in old_destinations.items():
+            resolved = path.resolve()
+            if key in url_changed_keys:
+                # Other keys' retained destinations still protect overlaps.
+                protected = any(
+                    resolved.is_relative_to(other) or other.is_relative_to(resolved)
+                    for other_key, other in retained_by_key.items()
+                    if other_key != key
+                )
+                if not protected:
+                    if resolved in seen:
+                        continue
+                    seen.add(resolved)
+                    orphaned.append(resolved)
+                    continue
+            # A retained destination protects an equal, enclosing, or nested old
+            # path from deletion.
+            if any(
+                resolved.is_relative_to(new_path) or new_path.is_relative_to(resolved)
+                for new_path in retained_by_key.values()
+            ):
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            orphaned.append(resolved)
+        return orphaned
+
+    def run_cheribuild(self, args: list[str | Path]) -> None:
+        cb_config = self.cheribuild_config_path
+        cb_bin = self.require_cheribuild_bin()
+        cmd: list[str | Path] = [
+            sys.executable,
+            cb_bin,
+            "--config-file",
+            cb_config,
+            *args,
+        ]
+        self.logger.info("Running cheribuild: %s", " ".join(map(str, cmd)))
+        subprocess.run(cmd, check=True)
+
+    def run_git(
+        self,
+        *args: str | Path,
+        repo_dir: Path | None = None,
+        check: bool = True,
+        capture_output: bool = False,
+    ) -> tuple[int, str]:
+        """
+        Run a git command, optionally confined to a repository directory.
+
+        Returns a ``(returncode, stdout)`` tuple; ``stdout`` is empty unless
+        ``capture_output`` is set. A failing command is logged through the
+        deployment logger and raised as :class:`GitCommandError`; with
+        ``check`` disabled the exit code is returned silently, as expected by
+        probe call sites that use failures as ordinary control flow.
+        """
+        cmd: list[str | Path] = ["git"]
+        if repo_dir is not None:
+            cmd += ["-C", repo_dir]
+        cmd += list(args)
+        res = subprocess.run(cmd, check=False, capture_output=capture_output, text=True)
+        stdout = res.stdout if capture_output else ""
+        if res.returncode != 0 and check:
+            stderr = res.stderr if capture_output else ""
+            exc = GitCommandError(cmd, res.returncode, stderr)
+            self.logger.error(str(exc))
+            raise exc
+        return res.returncode, stdout
+
+    def hook_env(
+        self,
+        dist_id: str | None = None,
+        extra_files_dir: Path | None = None,
+        output_path: Path | None = None,
+    ) -> dict[str, str]:
+        env = os.environ.copy()
+        env.update(
+            {
+                "SESSION_ROOT": str(self.session.session_root_path),
+                "DEPLOY_ROOT": str(self.deploy_root),
+                "DEPLOY_SRC_ROOT": str(self.src_root),
+                "DEPLOY_DOWNLOADS": str(self.downloads_dir),
+                "DEPLOY_BUILD_ROOT": str(self.build_root),
+                "DEPLOY_SDK_ROOT": str(self.sdk_root),
+                "DEPLOY_DIST_DIR": str(self.dist_dir),
+                "CHERIBUILD": str(self.resolve_cheribuild_bin()),
+            }
+        )
+        if dist_id is not None:
+            env["DEPLOY_DIST_ID"] = dist_id
+        if extra_files_dir is not None:
+            env["DEPLOY_EXTRA_FILES"] = str(extra_files_dir)
+        if output_path is not None:
+            env["DEPLOY_DIST_OUTPUT"] = str(output_path)
+        return env
+
+    def run_hooks(self, phase: str, commands: list[str], env: dict[str, str]) -> None:
+        for cmd in commands:
+            self.logger.info("Running %s hook: %s", phase, cmd)
+            subprocess.run(cmd, shell=True, cwd=self.deploy_root, env=env, check=True)
