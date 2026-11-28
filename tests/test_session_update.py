@@ -421,6 +421,62 @@ def test_resolve_orphan_sources_retains_unchanged_destination(
     assert orphaned == []
 
 
+def test_resolve_orphan_sources_removes_url_changed_git_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    A retained fetch key whose URL changes orphans its destination even when the
+    path is unchanged, so ``session update`` is the supported re-remote path.
+    """
+    context = _orphan_source_context(
+        benchplot_user_config, tmp_path, "s-plan-git-reurl"
+    )
+    old = _manifest(
+        {"fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}}
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://other.example.com/repo.git",
+                    "revision": SHA1,
+                }
+            }
+        }
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == [(context.src_root / "repo").resolve()]
+
+
+def test_resolve_orphan_sources_retains_revision_changed_destination(
+    tmp_path, benchplot_user_config
+):
+    """
+    A revision-only change to a retained fetch key does not orphan its
+    destination.
+    """
+    context = _orphan_source_context(benchplot_user_config, tmp_path, "s-plan-git-rev")
+    old = _manifest(
+        {"fetch": {"repo": {"url": "https://example.com/repo.git", "revision": SHA1}}}
+    )
+    new = _manifest(
+        {
+            "fetch": {
+                "repo": {
+                    "url": "https://example.com/repo.git",
+                    "revision": "b" * 40,
+                }
+            }
+        }
+    )
+
+    orphaned = context.resolve_orphan_sources(old, new)
+
+    assert orphaned == []
+
+
 def test_resolve_orphan_sources_default_archive_destination(
     tmp_path, benchplot_user_config
 ):

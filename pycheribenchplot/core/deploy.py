@@ -82,6 +82,23 @@ def _shared_repo_id(url: str) -> Path:
     return Path(repo_id)
 
 
+def _porcelain_worktree_count(output: str) -> int:
+    """
+    Count the linked worktrees reported by ``git worktree list --porcelain``.
+
+    A bare repository lists itself as one worktree entry flagged by a ``bare``
+    marker line; that self entry is excluded.
+    """
+    count = 0
+    flags_bare = False
+    for line in output.splitlines():
+        if line.startswith("worktree "):
+            count += 1
+        elif line.strip() == "bare":
+            flags_bare = True
+    return max(count - 1, 0) if flags_bare else count
+
+
 def _parse_digest_spec(digest_spec: str) -> tuple[str, str]:
     algo, sep, expected_hex = digest_spec.partition(":")
     if sep != ":" or algo not in {"sha256", "sha512"} or not expected_hex:
@@ -518,23 +535,21 @@ class DeploymentContext:
         Resolve the concrete fetch destinations orphaned by replacing
         ``old_manifest`` with ``new_manifest``.
 
-        An old destination is orphaned when the new manifest no longer produces
-        it, compared by resolved path rather than by fetch key so that a retained
-        key whose destination changed is handled too. Old destinations that
-        overlap a retained new destination are protected, where overlap means
-        equal, enclosing, or nested inside that destination. Only destinations
-        that are strict descendants of the deployment root can be orphaned, so a
-        queried source outside the deployment tree (or the deployment root
-        itself) is retained rather than handed to recursive deletion. Nothing
-        beneath the session is created or modified: each manifest's cheribuild
-        configuration is rebuilt into a temporary file outside the session rather
-        than trusting the on-disk ``cheribuild.json``, and the temporary files are
-        removed before returning.
+        - Destinations produced by the new manifest are retained.
+        - Old destinations the new manifest no longer produces are orphaned.
+        - A same-key URL change orphans the destination even when its path is
+          unchanged (``session update`` is the re-remote path); a revision-only
+          change does not orphan.
+        - Destinations outside the deployment root (or the root itself) are
+          retained rather than deleted.
+        - An old destination that overlaps a retained destination (equal,
+          enclosing, or nested) is protected.
 
-        A ``None`` old manifest has nothing to clean. A ``None`` new manifest
-        clears the whole deployment tree, so no per-fetch cleanup is planned. A
-        new destination that cannot be resolved suppresses all orphan deletions;
-        an unresolvable old destination is simply retained.
+        A ``None`` old manifest has nothing to clean; a ``None`` new manifest
+        clears the whole tree, so no per-fetch cleanup is planned. An
+        unresolvable new destination suppresses all cleanup; an unresolvable old
+        destination is retained. Each manifest's cheribuild config is rebuilt into
+        a temporary file outside the session.
         """
         if old_manifest is None or new_manifest is None:
             return []
@@ -560,14 +575,21 @@ class DeploymentContext:
             )
 
         deploy_root = self.deploy_root.resolve()
-        retained = [path.resolve() for path in new_destinations.values()]
+        retained_by_key = {
+            key: path.resolve() for key, path in new_destinations.items()
+        }
+        # Same-key URL change: orphan despite an unchanged path (update is the
+        # re-remote path).
+        url_changed_keys = {
+            key
+            for key, old_cfg in old_manifest.fetch.items()
+            if key in new_manifest.fetch and old_cfg.url != new_manifest.fetch[key].url
+        }
         orphaned: list[Path] = []
         seen: set[Path] = set()
         for key, path in old_destinations.items():
             resolved = path.resolve()
-            # Only a strict descendant of the deployment root is safe to remove;
-            # a queried source outside the deployment tree, or the deployment
-            # root itself, must be retained.
+            # Only a strict descendant of the deployment root may be removed.
             if resolved == deploy_root or not resolved.is_relative_to(deploy_root):
                 self.logger.warning(
                     "Retaining fetch destination for '%s' outside the deployment "
@@ -576,12 +598,24 @@ class DeploymentContext:
                     resolved,
                 )
                 continue
-            # An old destination that overlaps a retained new destination must not
-            # be deleted: this covers an old path equal to, enclosing, or nested
-            # inside that retained destination.
+            if key in url_changed_keys:
+                # Other keys' retained destinations still protect overlaps.
+                protected = any(
+                    resolved.is_relative_to(other) or other.is_relative_to(resolved)
+                    for other_key, other in retained_by_key.items()
+                    if other_key != key
+                )
+                if not protected:
+                    if resolved in seen:
+                        continue
+                    seen.add(resolved)
+                    orphaned.append(resolved)
+                    continue
+            # A retained destination protects an equal, enclosing, or nested old
+            # path from deletion.
             if any(
                 resolved.is_relative_to(new_path) or new_path.is_relative_to(resolved)
-                for new_path in retained
+                for new_path in retained_by_key.values()
             ):
                 continue
             if resolved in seen:
@@ -665,6 +699,7 @@ class DeploySourceFetcher:
         self.context = context
         self.force = force
         self.logger = new_logger("fetch", parent=context.logger)
+        self._used_shared_repos: set[Path] = set()
 
     def fetch_all(self, manifest: DeployManifest) -> None:
         fetch_entries = manifest.fetch
@@ -685,8 +720,61 @@ class DeploySourceFetcher:
             if key != "cheribuild":
                 self._fetch_single_target(key, target_cfg, manifest)
 
+        self._log_orphaned_shared_repos()
+
         if hooks := manifest.command_hooks.get("post_fetch"):
             self.context.run_hooks("post_fetch", hooks, self.context.hook_env())
+
+    def _log_orphaned_shared_repos(self) -> None:
+        """
+        Log shared bare repositories in the shared root that have no registered
+        worktrees after a prune and were not used by this fetch.
+
+        - Log-only: nothing is ever removed.
+        - Repositories used by this fetch are skipped.
+        - Per-repo inspection failures are logged and skipped.
+        """
+        root = self.session.user_config.deploy_shared_repo_path
+        if not root.is_dir():
+            return
+        used = {path.resolve() for path in self._used_shared_repos}
+        for candidate in sorted(root.rglob("*.git")):
+            if not candidate.is_dir() or candidate.resolve() in used:
+                continue
+            try:
+                if self._probe_is_bare_repository(candidate) is not True:
+                    continue
+                self.context.run_git("worktree", "prune", repo_dir=candidate)
+                listing = self.context.run_git(
+                    "worktree",
+                    "list",
+                    "--porcelain",
+                    repo_dir=candidate,
+                    check=False,
+                    capture_output=True,
+                )
+                if listing.returncode != 0 or _porcelain_worktree_count(listing.stdout):
+                    continue
+                origin_res = self.context.run_git(
+                    "remote",
+                    "get-url",
+                    "origin",
+                    repo_dir=candidate,
+                    check=False,
+                    capture_output=True,
+                )
+                origin = origin_res.stdout.strip() if origin_res.returncode == 0 else ""
+            except (OSError, subprocess.CalledProcessError) as ex:
+                self.logger.warning(
+                    "Cannot inspect shared repository '%s' (%s)", candidate, ex
+                )
+                continue
+            self.logger.info(
+                "Shared repository '%s' (origin '%s') has no registered "
+                "worktrees and can be removed manually",
+                candidate.resolve(),
+                origin,
+            )
 
     def _fetch_single_target(
         self, key: str, target_cfg: FetchTargetConfig, manifest: DeployManifest
@@ -805,6 +893,7 @@ class DeploySourceFetcher:
     def _fetch_git_repo_worktree(self, key: str, target_cfg: FetchTargetConfig) -> None:
         checkout = self.context.resolve_git_destination(key, target_cfg)
         bare = self.context.resolve_shared_repo_destination(target_cfg.url)
+        self._used_shared_repos.add(bare)
 
         bare_exists = self._probe_is_bare_repository(bare)
         if bare_exists is False:

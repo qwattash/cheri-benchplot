@@ -810,6 +810,44 @@ def test_fetch_git_worktree_removes_non_repository_debris(
     assert fake_git.repo_kind(checkout) == "worktree"
 
 
+def test_fetch_git_worktree_reports_orphaned_shared_repo(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A shared bare repo in the root with no registered worktrees and not used by
+    the fetch is reported (log-only) and never deleted.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-orphan",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": SHA1, "use_worktree": True}}
+        },
+    )
+    orphan_bare = (
+        benchplot_user_config.deploy_shared_repo_path
+        / "orphan.example.com"
+        / "repo.git"
+    )
+    orphan_bare.mkdir(parents=True)
+    fake_git = FakeGit()
+    fake_git.register_bare(orphan_bare)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    assert manifest.fetch["repo"].revision == SHA1
+    assert orphan_bare.is_dir()
+    orphan_calls = _calls_for(fake_git, orphan_bare)
+    assert ("worktree", "prune") in orphan_calls
+    assert ("worktree", "list", "--porcelain") in orphan_calls
+    for _, args in fake_git.calls:
+        assert args[:2] != ("worktree", "remove")
+        assert args[0] != "rm"
+
+
 # ---------------------------------------------------------------------------
 # Fetch phase: worktree conflict and failure handling
 # ---------------------------------------------------------------------------
