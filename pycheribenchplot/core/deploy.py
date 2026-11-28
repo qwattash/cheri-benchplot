@@ -865,8 +865,20 @@ class DeploySourceFetcher:
     ) -> None:
         git_dir = self._probe_git_dir(checkout)
         if git_dir is None:
-            # No repository at the checkout path (missing or an unknown leftover
-            # git will reject): prune stale admin metadata, then add the worktree.
+            if checkout.exists():
+                # The path exists but holds no git repository: fetcher-managed
+                # debris (e.g. a worktree stranded when its shared repository was
+                # removed externally). This is the only path the fetcher ever
+                # deletes, and only after verifying it contains no repository;
+                # existing repositories below are classified, never deleted.
+                self.logger.info(
+                    "Removing non-repository debris at worktree checkout '%s' "
+                    "(%s): no git repository present",
+                    key,
+                    checkout,
+                )
+                shutil.rmtree(checkout)
+            # prune stale admin metadata, then add the worktree.
             self._add_worktree_checkout(key, checkout, bare, commit)
             return
 

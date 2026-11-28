@@ -775,6 +775,41 @@ def test_fetch_git_worktree_force_refetches(
     assert ("checkout", "--detach", SHA2) in _calls_for(moved_git, checkout)
 
 
+def test_fetch_git_worktree_removes_non_repository_debris(
+    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
+):
+    """
+    A non-repository leftover at the checkout path is removed before worktree
+    materialization, while the shared bare repo (matching origin) is reused.
+    """
+    url = "https://example.com/repo.git"
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        "s-wt-debris",
+        deploy={
+            "fetch": {"repo": {"url": url, "revision": SHA1, "use_worktree": True}}
+        },
+    )
+    bare = benchplot_user_config.deploy_shared_repo_path / "example.com" / "repo.git"
+    checkout = session.get_deploy_root_path() / "src" / "repo"
+    checkout.mkdir(parents=True)
+    leftover = checkout / "leftover.txt"
+    leftover.write_text("debris\n")
+    fake_git = FakeGit()
+    fake_git.register_bare(bare, origin=url)
+    mocker.patch.object(DeploymentContext, "run_git", side_effect=fake_git)
+
+    manifest = SessionDeployment(session).deploy()
+
+    assert manifest.fetch["repo"].revision == SHA1
+    assert not leftover.exists()
+    assert ("worktree", "add", "--detach", str(checkout), SHA1) in _calls_for(
+        fake_git, bare
+    )
+    assert fake_git.repo_kind(checkout) == "worktree"
+
+
 # ---------------------------------------------------------------------------
 # Fetch phase: worktree conflict and failure handling
 # ---------------------------------------------------------------------------
