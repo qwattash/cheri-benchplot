@@ -412,7 +412,7 @@ def test_resolve_shared_repo_destination_url_spelling_equivalence(
         "git@github.com:foo/bar",
     )
     for url in spellings:
-        assert deployment.resolve_shared_repo_destination(url) == expected
+        assert deployment.src_manager.resolve_shared_repo_destination(url) == expected
 
 
 def test_resolve_shared_repo_destination_other_schemes_are_qualified(
@@ -429,8 +429,12 @@ def test_resolve_shared_repo_destination_other_schemes_are_qualified(
     root = benchplot_user_config.deploy_shared_repo_path.resolve()
     normalized = root / "github.com" / "foo" / "bar.git"
 
-    git_url = deployment.resolve_shared_repo_destination("git://github.com/foo/bar")
-    file_url = deployment.resolve_shared_repo_destination("file:///srv/git/foo/bar")
+    git_url = deployment.src_manager.resolve_shared_repo_destination(
+        "git://github.com/foo/bar"
+    )
+    file_url = deployment.src_manager.resolve_shared_repo_destination(
+        "file:///srv/git/foo/bar"
+    )
 
     assert git_url == root / "git" / "github.com" / "foo" / "bar.git"
     assert file_url == root / "file" / "srv" / "git" / "foo" / "bar.git"
@@ -452,11 +456,15 @@ def test_resolve_shared_repo_destination_appends_git_suffix(
     expected = root / "example.com" / "repo.git"
 
     assert (
-        deployment.resolve_shared_repo_destination("https://example.com/repo")
+        deployment.src_manager.resolve_shared_repo_destination(
+            "https://example.com/repo"
+        )
         == expected
     )
     assert (
-        deployment.resolve_shared_repo_destination("https://example.com/repo.git")
+        deployment.src_manager.resolve_shared_repo_destination(
+            "https://example.com/repo.git"
+        )
         == expected
     )
 
@@ -474,7 +482,9 @@ def test_resolve_shared_repo_destination_rejects_escaping_url(
     deployment = SessionDeployment(session)
 
     with pytest.raises(ConfigurationError, match="escapes"):
-        deployment.resolve_shared_repo_destination("https://example.com/../../evil")
+        deployment.src_manager.resolve_shared_repo_destination(
+            "https://example.com/../../evil"
+        )
 
 
 def test_fetch_git_worktree_fresh_checkout(

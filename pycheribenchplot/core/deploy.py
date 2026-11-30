@@ -265,6 +265,50 @@ class DeploySourceManager:
         """The deployment manifest of the session being deployed."""
         return self.deployment.manifest
 
+    def resolve_git_destination(self, key: str, target_cfg: FetchTargetConfig) -> Path:
+        """
+        Concrete clone destination of an ordinary git fetch target.
+        """
+        return self.deployment.resolve_dest_path(
+            target_cfg.dest, self.deployment.src_root / key
+        )
+
+    def resolve_shared_repo_destination(self, url: str) -> Path:
+        """
+        Concrete shared bare repository of a worktree git fetch target.
+
+        The bare repo is identified by the fetch URL rather than the fetch key,
+        so different keys or spellings of one repository share it (see
+        :func:`_shared_repo_id`). The shared root lives outside the session, so
+        the URL-derived path must resolve inside it; a URL that would escape the
+        root is rejected.
+        """
+        root = self.session.user_config.deploy_shared_repo_path.resolve()
+        resolved = (root / _shared_repo_id(url)).resolve()
+        if not resolved.is_relative_to(root):
+            raise ConfigurationError(
+                f"Shared repository path derived from URL '{url}' escapes '{root}'"
+            )
+        return resolved
+
+    def resolve_archive_destination(
+        self, key: str, target_cfg: FetchTargetConfig
+    ) -> Path:
+        """
+        Determine downloaded-file destination of an archive fetch target.
+
+        An explicit destination that is not an existing directory names the
+        downloaded file itself, while the default destination or an
+        existing directory receives the inferred filename.
+        """
+        filename = _filename_from_url(target_cfg.url, fallback=key)
+        resolved_dest = self.deployment.resolve_dest_path(
+            target_cfg.dest, self.deployment.downloads_dir
+        )
+        if resolved_dest == self.deployment.downloads_dir or resolved_dest.is_dir():
+            return resolved_dest / filename
+        return resolved_dest
+
     def fetch_all(self) -> None:
         for key, target_cfg in self.manifest.fetch.items():
             self._fetch_target(key, target_cfg)
@@ -332,7 +376,7 @@ class DeploySourceManager:
             )
 
     def _fetch_archive(self, key: str, target_cfg: FetchTargetConfig):
-        dest_file = self.deployment.resolve_archive_destination(key, target_cfg)
+        dest_file = self.resolve_archive_destination(key, target_cfg)
 
         algo, expected_hex = _parse_digest_spec(target_cfg.digest)
         if not self.force and dest_file.is_file():
@@ -371,7 +415,7 @@ class DeploySourceManager:
             self._fetch_git_repo_worktree(key, target_cfg)
             return
 
-        repo_dir = self.deployment.resolve_git_destination(key, target_cfg)
+        repo_dir = self.resolve_git_destination(key, target_cfg)
         repo_exists = self._is_git_repository(repo_dir)
         if repo_exists:
             # Check the origin before the cached-SHA skip: a repo at the right
@@ -395,8 +439,8 @@ class DeploySourceManager:
         )
 
     def _fetch_git_repo_worktree(self, key: str, target_cfg: FetchTargetConfig) -> None:
-        checkout = self.deployment.resolve_git_destination(key, target_cfg)
-        bare = self.deployment.resolve_shared_repo_destination(target_cfg.url)
+        checkout = self.resolve_git_destination(key, target_cfg)
+        bare = self.resolve_shared_repo_destination(target_cfg.url)
         self._used_shared_repos.add(bare)
 
         bare_exists = self._probe_is_bare_repository(bare)
@@ -1086,52 +1130,6 @@ class SessionDeployment:
             return default
         return self.resolve_confined_path(self.deploy_root, dest, "Fetch destination")
 
-    def resolve_git_destination(self, key: str, target_cfg: FetchTargetConfig) -> Path:
-        """
-        XXX-AM: move to SourceManager, there is no point in having it here.
-
-        Concrete clone destination of an ordinary git fetch target.
-        """
-        return self.resolve_dest_path(target_cfg.dest, self.src_root / key)
-
-    def resolve_shared_repo_destination(self, url: str) -> Path:
-        """
-        XXX-AM: move to SourceManager, there is no point in having it here.
-
-        Concrete shared bare repository of a worktree git fetch target.
-
-        The bare repo is identified by the fetch URL rather than the fetch key,
-        so different keys or spellings of one repository share it (see
-        :func:`_shared_repo_id`). The shared root lives outside the session, so
-        the URL-derived path must resolve inside it; a URL that would escape the
-        root is rejected.
-        """
-        root = self.session.user_config.deploy_shared_repo_path.resolve()
-        resolved = (root / _shared_repo_id(url)).resolve()
-        if not resolved.is_relative_to(root):
-            raise ConfigurationError(
-                f"Shared repository path derived from URL '{url}' escapes '{root}'"
-            )
-        return resolved
-
-    def resolve_archive_destination(
-        self, key: str, target_cfg: FetchTargetConfig
-    ) -> Path:
-        """
-        XXX-AM: move to SourceManager, there is no point in having it here.
-
-        Determine downloaded-file destination of an archive fetch target.
-
-        An explicit destination that is not an existing directory names the
-        downloaded file itself, while the default destination or an
-        existing directory receives the inferred filename.
-        """
-        filename = _filename_from_url(target_cfg.url, fallback=key)
-        resolved_dest = self.resolve_dest_path(target_cfg.dest, self.downloads_dir)
-        if resolved_dest == self.downloads_dir or resolved_dest.is_dir():
-            return resolved_dest / filename
-        return resolved_dest
-
     def resolve_cheribuild_bin(self) -> Path:
         """
         Locate the cheribuild executable: the fetched session copy when the
@@ -1211,9 +1209,11 @@ class SessionDeployment:
         destinations: dict[str, Path] = {}
         for key, target_cfg in manifest.fetch.items():
             if target_cfg.archive or target_cfg.digest is not None:
-                destination = self.resolve_archive_destination(key, target_cfg)
+                destination = self.src_manager.resolve_archive_destination(
+                    key, target_cfg
+                )
             else:
-                destination = self.resolve_git_destination(key, target_cfg)
+                destination = self.src_manager.resolve_git_destination(key, target_cfg)
             destinations[key] = destination
         return destinations
 
