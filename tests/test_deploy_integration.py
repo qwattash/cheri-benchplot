@@ -68,7 +68,6 @@ def _update_pipeline(name: str, deploy: dict) -> PipelineConfig:
     return PipelineConfig.schema().load(raw)
 
 
-@pytest.mark.slow
 def test_deploy_end_to_end_local(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
@@ -184,7 +183,6 @@ def test_deploy_end_to_end_local(
     )
 
 
-@pytest.mark.slow
 def test_deploy_worktree_end_to_end_local(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
@@ -242,7 +240,6 @@ def test_deploy_worktree_end_to_end_local(
     assert _git_output(checkout, "rev-parse", "HEAD") == sha1
 
 
-@pytest.mark.slow
 def test_deploy_worktree_shared_repo_two_sessions(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
@@ -291,7 +288,6 @@ def test_deploy_worktree_shared_repo_two_sessions(
     assert _git_output(bare, "remote", "get-url", "origin") == url
 
 
-@pytest.mark.slow
 def test_deploy_worktree_survives_session_deletion(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
@@ -341,7 +337,6 @@ def test_deploy_worktree_survives_session_deletion(
     assert (checkout_b / "README.md").read_text() == "rev 1\n"
 
 
-@pytest.mark.slow
 def test_deploy_worktree_update_reremotes(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):
@@ -404,7 +399,6 @@ def test_deploy_worktree_update_reremotes(
     assert _git_output(bare_a, "remote", "get-url", "origin") == url_a
 
 
-@pytest.mark.slow
 def test_deploy_worktree_recovers_from_bare_repo_deletion(
     tmp_path: Path, benchplot_user_config: BenchplotUserConfig
 ):

@@ -35,6 +35,7 @@ def find_scraper() -> Path:
     return scraper
 
 
+@pytest.mark.tool_integration
 def test_scraper_context(find_scraper, task_factory):
     """
     Check the scraper task context passed to the script
@@ -60,6 +61,7 @@ def test_scraper_context(find_scraper, task_factory):
     )
 
 
+@pytest.mark.tool_integration
 def test_scraper_load(find_scraper, task_factory, tmp_path):
     """
     Run the scraper manually and attempt to load the output using the SQLTarget
@@ -95,6 +97,7 @@ def test_scraper_load(find_scraper, task_factory, tmp_path):
     assert all(bar["size"] == 8)
 
 
+@pytest.mark.tool_integration
 def test_scraper_annotate(find_scraper, task_factory, tmp_path):
     """
     Run the scraper manually and attempt to load the output using the SQLTarget
@@ -166,6 +169,3 @@ def test_scraper_annotate(find_scraper, task_factory, tmp_path):
             **common,
         ),
     )
-
-
-# def test_scraper_annotate_flex()

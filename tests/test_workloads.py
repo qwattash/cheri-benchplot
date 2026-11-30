@@ -98,6 +98,7 @@ def session_path(tmp_path):
     return tmp_path
 
 
+@pytest.mark.workload_integration
 @pytest.mark.timeout(30)
 @pytest.mark.parametrize("wkinfo", workloads, ids=generate_id)
 def test_configuration(wkinfo, session_path):
@@ -118,6 +119,7 @@ def test_configuration(wkinfo, session_path):
     assert not scheduler.failed_tasks
 
 
+@pytest.mark.workload_integration
 @pytest.mark.timeout(300)
 @pytest.mark.parametrize("wkinfo", analysis_workloads(), ids=generate_analysis_id)
 def test_analysis(wkinfo, tmp_path):
