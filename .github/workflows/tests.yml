@@ -41,6 +41,10 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.14"
+      # bsdtar is a runtime dependency of the deploy module (pycheribenchplot.core.deploy)
+      # and of the default-suite deploy tests; pyproject.toml cannot declare system packages.
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libarchive-tools
       - name: Install from pyproject.toml and run unit tests
         run: |
           uv sync --extra dev
