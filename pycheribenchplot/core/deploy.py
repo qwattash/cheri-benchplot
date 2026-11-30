@@ -750,10 +750,9 @@ class DeployBuilder:
         )
 
         cb_cfg = self.manifest.cheribuild
-        if cb_cfg is not None and cb_cfg.targets:
-            self.deployment.run_cheribuild(
-                ["--force", "--skip-update", *cb_cfg.targets]
-            )
+        targets = cb_cfg.targets if cb_cfg is not None else []
+        for cb_target in targets:
+            self.deployment.run_cheribuild(["--force", "--skip-update", cb_target])
 
         self.deployment.run_hooks(
             "post_build", self.manifest.command_hooks.get("post_build", []), hook_env
