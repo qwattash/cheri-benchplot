@@ -218,7 +218,7 @@ def test_fetch_git_dest_redirect(
                 "repo": {
                     "url": "https://example.com/repo.git",
                     "revision": SHA1,
-                    "dest": "src/custom-pinned",
+                    "dest": "custom-pinned",
                 }
             }
         },
@@ -232,7 +232,7 @@ def test_fetch_git_dest_redirect(
     assert fake_git.repo_kind(custom_dir) == "clone"
     clone_call = next(c for c in fake_git.calls if c[1][0] == "clone")
     assert Path(clone_call[1][-1]) == custom_dir
-    assert manifest.fetch["repo"].dest == Path("src/custom-pinned")
+    assert manifest.fetch["repo"].dest == Path("custom-pinned")
 
 
 def test_fetch_git_cached_head_skips_clone(
@@ -583,7 +583,7 @@ def test_fetch_git_worktree_dest_override(
                     "url": url,
                     "revision": SHA1,
                     "use_worktree": True,
-                    "dest": "src/custom-pinned",
+                    "dest": "custom-pinned",
                 }
             }
         },
@@ -601,7 +601,7 @@ def test_fetch_git_worktree_dest_override(
     assert fake_git.repo_kind(checkout) == "worktree"
     assert fake_git.repo_kind(session.get_deploy_root_path() / "src" / "repo") is None
     assert manifest.fetch["repo"].revision == SHA1
-    assert manifest.fetch["repo"].dest == Path("src/custom-pinned")
+    assert manifest.fetch["repo"].dest == Path("custom-pinned")
 
 
 def test_fetch_git_worktree_repin_existing(
@@ -1091,7 +1091,7 @@ def test_fetch_archive_explicit_file_destination(
                 "blob": {
                     "url": "https://example.com/remote-name.bin",
                     "digest": digest,
-                    "dest": "downloads/custom.bin",
+                    "dest": "custom.bin",
                 }
             }
         },
@@ -1108,43 +1108,6 @@ def test_fetch_archive_explicit_file_destination(
     downloads = session.get_deploy_root_path() / "downloads"
     assert (downloads / "custom.bin").read_bytes() == payload
     assert not (downloads / "remote-name.bin").exists()
-
-
-def test_fetch_archive_explicit_directory_destination(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig, mocker
-):
-    """
-    An archive with an explicit existing directory destination is saved under
-    the inferred URL filename inside that directory.
-    """
-    payload = b"explicit-directory-destination"
-    digest = f"sha256:{hashlib.sha256(payload).hexdigest()}"
-    session = make_deploy_session(
-        benchplot_user_config,
-        tmp_path,
-        "s-archive-dir-dest",
-        deploy={
-            "fetch": {
-                "blob": {
-                    "url": "https://example.com/remote-name.bin",
-                    "digest": digest,
-                    "dest": "downloads/pkg",
-                }
-            }
-        },
-    )
-    pkg = session.get_deploy_root_path() / "downloads" / "pkg"
-    pkg.mkdir(parents=True)
-
-    def _side_effect(url, fname=None, *args, **kwargs):
-        Path(fname).write_bytes(payload)
-        return str(fname), {}
-
-    mocker.patch("urllib.request.urlretrieve", side_effect=_side_effect)
-
-    SessionDeployment(session).deploy()
-
-    assert (pkg / "remote-name.bin").read_bytes() == payload
 
 
 def test_fetch_dest_path_traversal_rejected(
@@ -1266,11 +1229,15 @@ def test_build_invokes_cheribuild_force_skip_update(
     deployer.ensure_dir_tree()
     deployer.builder.build()
 
-    cb_mock.assert_called_once()
-    assert cb_mock.call_args[0][0] == [
+    assert cb_mock.call_count == 2
+    assert cb_mock.call_args_list[0][0][0] == [
         "--force",
         "--skip-update",
         "morello-llvm-native",
+    ]
+    assert cb_mock.call_args_list[1][0][0] == [
+        "--force",
+        "--skip-update",
         "cheribsd-aarch64",
     ]
 

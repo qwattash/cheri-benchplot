@@ -372,7 +372,7 @@ def test_resolve_orphan_sources_removes_changed_git_destination(
                 "repo": {
                     "url": "https://example.com/repo.git",
                     "revision": SHA1,
-                    "dest": "src/old-repo",
+                    "dest": "old-repo",
                 }
             }
         }
@@ -383,7 +383,7 @@ def test_resolve_orphan_sources_removes_changed_git_destination(
                 "repo": {
                     "url": "https://example.com/repo.git",
                     "revision": SHA1,
-                    "dest": "src/new-repo",
+                    "dest": "new-repo",
                 }
             }
         }
@@ -522,7 +522,7 @@ def test_resolve_orphan_sources_explicit_archive_file_destination(
                 "blob": {
                     "url": "https://example.com/remote-name.bin",
                     "digest": ZERO_DIGEST,
-                    "dest": "downloads/custom.bin",
+                    "dest": "custom.bin",
                 }
             }
         }
@@ -532,37 +532,6 @@ def test_resolve_orphan_sources_explicit_archive_file_destination(
     orphaned = deployment.resolve_orphan_sources(old, new)
 
     assert orphaned == [(deployment.deploy_root / "downloads" / "custom.bin").resolve()]
-
-
-def test_resolve_orphan_sources_explicit_archive_directory_destination(
-    tmp_path, benchplot_user_config
-):
-    """
-    An archive with an explicit existing directory destination receives the
-    inferred download filename inside it, matching the fetcher.
-    """
-    deployment = _orphan_source_deployment(
-        benchplot_user_config, tmp_path, "s-plan-archive-dir"
-    )
-    (deployment.deploy_root / "downloads" / "pkg").mkdir(parents=True)
-    old = _manifest(
-        {
-            "fetch": {
-                "blob": {
-                    "url": "https://example.com/remote-name.bin",
-                    "digest": ZERO_DIGEST,
-                    "dest": "downloads/pkg",
-                }
-            }
-        }
-    )
-    new = _manifest({})
-
-    orphaned = deployment.resolve_orphan_sources(old, new)
-
-    assert orphaned == [
-        (deployment.deploy_root / "downloads" / "pkg" / "remote-name.bin").resolve()
-    ]
 
 
 def test_resolve_orphan_sources_protects_ancestor_of_retained_destination(
@@ -581,7 +550,7 @@ def test_resolve_orphan_sources_protects_ancestor_of_retained_destination(
                 "repo": {
                     "url": "https://example.com/repo.git",
                     "revision": SHA1,
-                    "dest": "src/custom",
+                    "dest": "custom",
                 }
             }
         }
@@ -592,7 +561,7 @@ def test_resolve_orphan_sources_protects_ancestor_of_retained_destination(
                 "repo": {
                     "url": "https://example.com/repo.git",
                     "revision": SHA1,
-                    "dest": "src/custom/nested",
+                    "dest": "custom/nested",
                 }
             }
         }
@@ -1478,8 +1447,8 @@ def test_deploy_orphaned_fetch_paths_removed(tmp_path, benchplot_user_config):
         {"target": ["local"]},
         deploy={
             "fetch": {
-                "repo": _git_fetch("https://example.com/repo.git", dest="src/old"),
-                "keep": _git_fetch("https://example.com/keep.git", dest="src/keep"),
+                "repo": _git_fetch("https://example.com/repo.git", dest="old"),
+                "keep": _git_fetch("https://example.com/keep.git", dest="keep"),
             }
         },
     )
@@ -1493,8 +1462,8 @@ def test_deploy_orphaned_fetch_paths_removed(tmp_path, benchplot_user_config):
             {"target": ["local"]},
             deploy={
                 "fetch": {
-                    "repo": _git_fetch("https://example.com/repo.git", dest="src/new"),
-                    "keep": _git_fetch("https://example.com/keep.git", dest="src/keep"),
+                    "repo": _git_fetch("https://example.com/repo.git", dest="new"),
+                    "keep": _git_fetch("https://example.com/keep.git", dest="keep"),
                 }
             },
         )

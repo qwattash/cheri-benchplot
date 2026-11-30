@@ -270,7 +270,7 @@ class DeploySourceManager:
         Concrete clone destination of an ordinary git fetch target.
         """
         return self.deployment.resolve_dest_path(
-            target_cfg.dest, self.deployment.src_root / key
+            target_cfg.dest, Path(key), self.deployment.src_root
         )
 
     def resolve_shared_repo_destination(self, url: str) -> Path:
@@ -303,10 +303,8 @@ class DeploySourceManager:
         """
         filename = _filename_from_url(target_cfg.url, fallback=key)
         resolved_dest = self.deployment.resolve_dest_path(
-            target_cfg.dest, self.deployment.downloads_dir
+            target_cfg.dest, filename, self.deployment.downloads_dir
         )
-        if resolved_dest == self.deployment.downloads_dir or resolved_dest.is_dir():
-            return resolved_dest / filename
         return resolved_dest
 
     def fetch_all(self) -> None:
@@ -1114,7 +1112,7 @@ class SessionDeployment:
             )
 
     def resolve_confined_path(self, root: Path, rel_path: Path, label: str) -> Path:
-        if rel_path.is_absolute():
+        if rel_path.is_absolute() and not rel_path.is_relative_to(root):
             raise ConfigurationError(
                 f"{label} '{rel_path}' must be a relative path inside '{root}'"
             )
@@ -1124,10 +1122,15 @@ class SessionDeployment:
             raise ConfigurationError(f"{label} '{rel_path}' escapes directory '{root}'")
         return resolved
 
-    def resolve_dest_path(self, dest: Path | None, default: Path) -> Path:
+    def resolve_dest_path(
+        self, dest: Path | None, default: Path, root: Path | None = None
+    ) -> Path:
+        if root is None:
+            root = self.deploy_root
         if dest is None:
-            return default
-        return self.resolve_confined_path(self.deploy_root, dest, "Fetch destination")
+            dest = default
+        dest = root / dest
+        return self.resolve_confined_path(root, dest, "Fetch destination")
 
     def resolve_cheribuild_bin(self) -> Path:
         """
@@ -1136,7 +1139,7 @@ class SessionDeployment:
         """
         if self.manifest is not None and "cheribuild" in self.manifest.fetch:
             cb_fetch = self.manifest.fetch["cheribuild"]
-            cb_dir = self.resolve_dest_path(cb_fetch.dest, self.src_root / "cheribuild")
+            cb_dir = self.resolve_dest_path(cb_fetch.dest, "cheribuild", self.src_root)
             return cb_dir / "cheribuild.py"
         cb_base = self.session.user_config.cheribuild_path or (
             self.session.user_config.src_path / "cheribuild"

@@ -108,7 +108,7 @@ def test_deploy_end_to_end_local(
                 "helper": {
                     "url": f"file://{helper}",
                     "revision": helper_sha1,
-                    "dest": "src/helper-custom",
+                    "dest": "helper-custom",
                 },
                 "payload": {"url": f"file://{tar_path}", "digest": tar_digest},
             },
