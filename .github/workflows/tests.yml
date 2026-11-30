@@ -1,0 +1,68 @@
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: pre-commit/action@v3.0.1
+
+  unit-tests-nix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Run unit tests in the nix dev shell
+        run: nix develop -c pytest tests -n auto
+
+  unit-tests-uv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: Install from pyproject.toml and run unit tests
+        run: |
+          uv venv
+          uv pip install ".[dev]"
+          uv run pytest tests -n auto
+
+  workloads-integration:
+    # Fork PRs cannot access secrets, so the private subrepo is only
+    # available on pushes to master and same-repo pull requests.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Configure access to the private workloads subrepo
+        run: |
+          git config --global \
+            url."https://x-access-token:${{ secrets.WORKLOADS_PAT }}@github.com/" \
+            .insteadOf "git@github.com:"
+          git submodule update --init workloads
+      - name: Run workload integration tests
+        run: nix develop -c pytest tests --run-workloads -n auto
