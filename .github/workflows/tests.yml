@@ -43,9 +43,8 @@ jobs:
           python-version: "3.14"
       - name: Install from pyproject.toml and run unit tests
         run: |
-          uv venv
-          uv pip install ".[dev]"
-          uv run pytest tests -n auto
+          uv sync --extra dev
+          uv run --no-sync pytest tests -n auto
 
   workloads-integration:
     # Fork PRs cannot access secrets, so the private subrepo is only
@@ -61,8 +60,8 @@ jobs:
       - name: Configure access to the private workloads subrepo
         run: |
           git config --global \
-            url."https://x-access-token:${{ secrets.WORKLOADS_PAT }}@github.com/" \
-            .insteadOf "git@github.com:"
+            "url.https://x-access-token:${{ secrets.WORKLOADS_PAT }}@github.com/.insteadOf" \
+            "git@github.com:"
           git submodule update --init workloads
       - name: Run workload integration tests
         run: nix develop -c pytest tests --run-workloads -n auto
