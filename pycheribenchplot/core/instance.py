@@ -82,7 +82,7 @@ class Msg:
         if self.msgtype == MsgType.OUT or self.msgtype == MsgType.ERR:
             try:
                 self.data = self.data.decode()
-            except (UnicodeError, AttributeError):
+            except UnicodeError, AttributeError:
                 pass
             self.data = self.data.strip()
 

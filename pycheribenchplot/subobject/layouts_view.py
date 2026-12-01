@@ -29,8 +29,10 @@ class BlockGroupHelper:
         The data strucutes will have a stable order across blocks.
         """
         ## XXX sort by field index as well?
-        struct_groups = self._df.sort(by=["name", "file", "line"]).group_by("id", maintain_order=True)
-        for (struct_id, ), struct_members in struct_groups:
+        struct_groups = self._df.sort(by=["name", "file", "line"]).group_by(
+            "id", maintain_order=True
+        )
+        for (struct_id,), struct_members in struct_groups:
             yield StructDescHelper(struct_id, struct_members)
 
 
@@ -40,10 +42,15 @@ class StructDescHelper:
         self.df = struct_data
 
         # Generate helper columns
-        self.df = self.df.with_columns(pl.col("member_name").str.strip_prefix(pl.col("name") + "::"))
         self.df = self.df.with_columns(
-            (pl.col("member_name").str.split("::").list.len() - 1).alias("_record_helper_depth"),
-            (~pl.col("array_items").is_null()).alias("_record_helper_is_array"))
+            pl.col("member_name").str.strip_prefix(pl.col("name") + "::")
+        )
+        self.df = self.df.with_columns(
+            (pl.col("member_name").str.split("::").list.len() - 1).alias(
+                "_record_helper_depth"
+            ),
+            (~pl.col("array_items").is_null()).alias("_record_helper_is_array"),
+        )
 
     @property
     def name(self):
@@ -72,7 +79,9 @@ class StructDescHelper:
 
     @property
     def has_imprecise_array(self):
-        return not self.df.filter(pl.col("is_imprecise") & ~pl.col("array_items").is_null()).is_empty()
+        return not self.df.filter(
+            pl.col("is_imprecise") & ~pl.col("array_items").is_null()
+        ).is_empty()
 
     @property
     def has_imprecise_ptr_access(self):
@@ -88,8 +97,11 @@ class ImpreciseSubobjectConfig(Config):
     """
     Configure imprecise subobject report rendering.
     """
+
     group_name: list[str] | None = config_field(
-        None, desc="List of parameter axes to include in the subobject group description")
+        None,
+        desc="List of parameter axes to include in the subobject group description",
+    )
 
 
 class ImpreciseSubobjectLayouts(SliceAnalysisTask):
@@ -100,6 +112,7 @@ class ImpreciseSubobjectLayouts(SliceAnalysisTask):
     This marks structures and members with imprecise array capabilities and
     capablities that alias other pointer fields.
     """
+
     public = True
     task_namespace = "subobject"
     task_name = "imprecise-layouts"
@@ -110,7 +123,9 @@ class ImpreciseSubobjectLayouts(SliceAnalysisTask):
 
     @dependency
     def layouts(self):
-        return AnnotateImpreciseSubobjectLayouts(self.session, self.slice_info, self.analysis_config)
+        return AnnotateImpreciseSubobjectLayouts(
+            self.session, self.slice_info, self.analysis_config
+        )
 
     @output
     def html_output(self):
