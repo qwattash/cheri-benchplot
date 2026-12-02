@@ -1,0 +1,5541 @@
+{
+  "__version": "2",
+  "vmstat": {
+    "malloc-statistics": {
+      "memory": [
+        {
+          "type": "CAM I/O Scheduler",
+          "in-use": 2,
+          "memory-use": 512,
+          "requests": 2,
+          "reservation-use": 512,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "CAM periph",
+          "in-use": 6,
+          "memory-use": 2176,
+          "requests": 20,
+          "reservation-use": 2176,
+          "size": [
+            32,
+            64,
+            128,
+            256,
+            384
+          ]
+        },
+        {
+          "type": "CAM queue",
+          "in-use": 10,
+          "memory-use": 73920,
+          "requests": 33,
+          "reservation-use": 73920,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            2048,
+            32768
+          ]
+        },
+        {
+          "type": "CAM dev queue",
+          "in-use": 4,
+          "memory-use": 512,
+          "requests": 4,
+          "reservation-use": 512,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "CAM SIM",
+          "in-use": 4,
+          "memory-use": 1024,
+          "requests": 4,
+          "reservation-use": 1024,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "CAM XPT",
+          "in-use": 26,
+          "memory-use": 11488,
+          "requests": 2882,
+          "reservation-use": 11488,
+          "size": [
+            16,
+            32,
+            64,
+            256,
+            1024,
+            2048,
+            4096,
+            8192,
+            65536
+          ]
+        },
+        {
+          "type": "CAM DEV",
+          "in-use": 6,
+          "memory-use": 12288,
+          "requests": 13,
+          "reservation-use": 12288,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "CAM CCB",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 3998562,
+          "reservation-use": 0,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "CAM path",
+          "in-use": 8,
+          "memory-use": 512,
+          "requests": 46,
+          "reservation-use": 512,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "cheri_revoke",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 31388,
+          "reservation-use": 0,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "ddb_capture",
+          "in-use": 1,
+          "memory-use": 65536,
+          "requests": 1,
+          "reservation-use": 65536,
+          "size": [
+            65536
+          ]
+        },
+        {
+          "type": "acpitask",
+          "in-use": 1,
+          "memory-use": 458752,
+          "requests": 1,
+          "reservation-use": 458752,
+          "size": []
+        },
+        {
+          "type": "clocks",
+          "in-use": 49,
+          "memory-use": 5776,
+          "requests": 49,
+          "reservation-use": 5776,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            512
+          ]
+        },
+        {
+          "type": "drm_driver",
+          "in-use": 24,
+          "memory-use": 64320,
+          "requests": 28,
+          "reservation-use": 64320,
+          "size": [
+            16,
+            64,
+            256,
+            1024,
+            16384
+          ]
+        },
+        {
+          "type": "drmcompat",
+          "in-use": 866,
+          "memory-use": 111008,
+          "requests": 257506763,
+          "reservation-use": 111008,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048
+          ]
+        },
+        {
+          "type": "dmabuf",
+          "in-use": 15,
+          "memory-use": 5440,
+          "requests": 29,
+          "reservation-use": 5440,
+          "size": [
+            64,
+            512
+          ]
+        },
+        {
+          "type": "idr",
+          "in-use": 81,
+          "memory-use": 81152,
+          "requests": 81,
+          "reservation-use": 81152,
+          "size": [
+            128,
+            1024
+          ]
+        },
+        {
+          "type": "syncfile",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 7601041,
+          "reservation-use": 0,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "evdev",
+          "in-use": 4,
+          "memory-use": 8192,
+          "requests": 6,
+          "reservation-use": 8192,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "kbdmux",
+          "in-use": 5,
+          "memory-use": 28032,
+          "requests": 5,
+          "reservation-use": 28032,
+          "size": [
+            384,
+            1024,
+            2048,
+            8192,
+            16384
+          ]
+        },
+        {
+          "type": "nvme",
+          "in-use": 539,
+          "memory-use": 158784,
+          "requests": 3999083,
+          "reservation-use": 158784,
+          "size": [
+            64,
+            256,
+            2048,
+            4096
+          ]
+        },
+        {
+          "type": "ofwcpu",
+          "in-use": 4,
+          "memory-use": 512,
+          "requests": 4,
+          "reservation-use": 512,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "openfirm",
+          "in-use": 222,
+          "memory-use": 8256,
+          "requests": 440,
+          "reservation-use": 8256,
+          "size": [
+            16,
+            32,
+            64,
+            256
+          ]
+        },
+        {
+          "type": "entropy",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 28851,
+          "reservation-use": 0,
+          "size": [
+            16,
+            32,
+            64,
+            256,
+            4096
+          ]
+        },
+        {
+          "type": "feeder",
+          "in-use": 7,
+          "memory-use": 448,
+          "requests": 7,
+          "reservation-use": 448,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "UART",
+          "in-use": 3,
+          "memory-use": 2080,
+          "requests": 3,
+          "reservation-use": 2080,
+          "size": [
+            32,
+            1024
+          ]
+        },
+        {
+          "type": "USB",
+          "in-use": 6,
+          "memory-use": 9520,
+          "requests": 6,
+          "reservation-use": 9520,
+          "size": [
+            16,
+            256,
+            1024,
+            8192
+          ]
+        },
+        {
+          "type": "USBdev",
+          "in-use": 5,
+          "memory-use": 672,
+          "requests": 5,
+          "reservation-use": 672,
+          "size": [
+            32,
+            64,
+            128,
+            384
+          ]
+        },
+        {
+          "type": "vtbuf",
+          "in-use": 24,
+          "memory-use": 5898240,
+          "requests": 46,
+          "reservation-use": 5898240,
+          "size": [
+            8192
+          ]
+        },
+        {
+          "type": "vt",
+          "in-use": 11,
+          "memory-use": 11264,
+          "requests": 11,
+          "reservation-use": 11264,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "DEVFS3",
+          "in-use": 138,
+          "memory-use": 52992,
+          "requests": 226,
+          "reservation-use": 52992,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "DEVFS1",
+          "in-use": 100,
+          "memory-use": 102400,
+          "requests": 182,
+          "reservation-use": 102400,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "DEVFS_RULE",
+          "in-use": 61,
+          "memory-use": 22144,
+          "requests": 61,
+          "reservation-use": 22144,
+          "size": [
+            128,
+            384
+          ]
+        },
+        {
+          "type": "DEVFS",
+          "in-use": 15,
+          "memory-use": 480,
+          "requests": 16,
+          "reservation-use": 480,
+          "size": [
+            16,
+            256
+          ]
+        },
+        {
+          "type": "DEVFSP",
+          "in-use": 4,
+          "memory-use": 512,
+          "requests": 118,
+          "reservation-use": 512,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "msdosfs_node",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 1780,
+          "reservation-use": 0,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "msdosfs_mount",
+          "in-use": 1,
+          "memory-use": 1024,
+          "requests": 1,
+          "reservation-use": 1024,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "msdosfs_fat",
+          "in-use": 1,
+          "memory-use": 4096,
+          "requests": 1,
+          "reservation-use": 4096,
+          "size": [
+            4096
+          ]
+        },
+        {
+          "type": "NFSD srvcache",
+          "in-use": 3,
+          "memory-use": 139264,
+          "requests": 3,
+          "reservation-use": 139264,
+          "size": [
+            8192,
+            65536
+          ]
+        },
+        {
+          "type": "NFSD V4client",
+          "in-use": 1,
+          "memory-use": 384,
+          "requests": 1,
+          "reservation-use": 384,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "NFSD lckfile",
+          "in-use": 1,
+          "memory-use": 384,
+          "requests": 1,
+          "reservation-use": 384,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "NFSD session",
+          "in-use": 1,
+          "memory-use": 2048,
+          "requests": 1,
+          "reservation-use": 2048,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "pfs_nodes",
+          "in-use": 22,
+          "memory-use": 8448,
+          "requests": 22,
+          "reservation-use": 8448,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "pfs_vncache",
+          "in-use": 1,
+          "memory-use": 262144,
+          "requests": 1,
+          "reservation-use": 262144,
+          "size": []
+        },
+        {
+          "type": "GEOM",
+          "in-use": 102,
+          "memory-use": 27568,
+          "requests": 8431,
+          "reservation-use": 27568,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            65536
+          ]
+        },
+        {
+          "type": "raid_data",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 96,
+          "reservation-use": 0,
+          "size": [
+            64,
+            256,
+            384
+          ]
+        },
+        {
+          "type": "cdev",
+          "in-use": 2,
+          "memory-use": 768,
+          "requests": 2,
+          "reservation-use": 768,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "filedesc",
+          "in-use": 8,
+          "memory-use": 381440,
+          "requests": 1057,
+          "reservation-use": 381440,
+          "size": [
+            512,
+            8192
+          ]
+        },
+        {
+          "type": "pwddesc",
+          "in-use": 52,
+          "memory-use": 6656,
+          "requests": 333912,
+          "reservation-use": 6656,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "sigio",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 1,
+          "reservation-use": 0,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "filecaps",
+          "in-use": 1,
+          "memory-use": 16,
+          "requests": 80843,
+          "reservation-use": 16,
+          "size": [
+            16,
+            32,
+            128,
+            256,
+            384
+          ]
+        },
+        {
+          "type": "kdtrace",
+          "in-use": 406,
+          "memory-use": 93952,
+          "requests": 348894,
+          "reservation-use": 93952,
+          "size": [
+            64,
+            256
+          ]
+        },
+        {
+          "type": "kenv",
+          "in-use": 113,
+          "memory-use": 20944,
+          "requests": 113,
+          "reservation-use": 20944,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            16384
+          ]
+        },
+        {
+          "type": "kqueue",
+          "in-use": 70,
+          "memory-use": 45568,
+          "requests": 333989,
+          "reservation-use": 45568,
+          "size": [
+            128,
+            256,
+            512,
+            1024,
+            4096
+          ]
+        },
+        {
+          "type": "proc-args",
+          "in-use": 78,
+          "memory-use": 3792,
+          "requests": 1035544,
+          "reservation-use": 3792,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256
+          ]
+        },
+        {
+          "type": "Fail Points",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 48,
+          "reservation-use": 0,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "hhook",
+          "in-use": 8,
+          "memory-use": 3200,
+          "requests": 10,
+          "reservation-use": 3200,
+          "size": [
+            16,
+            64,
+            512
+          ]
+        },
+        {
+          "type": "ithread",
+          "in-use": 73,
+          "memory-use": 17792,
+          "requests": 73,
+          "reservation-use": 17792,
+          "size": [
+            64,
+            256,
+            384
+          ]
+        },
+        {
+          "type": "prison",
+          "in-use": 10,
+          "memory-use": 272,
+          "requests": 10,
+          "reservation-use": 272,
+          "size": [
+            16,
+            32
+          ]
+        },
+        {
+          "type": "KTRACE",
+          "in-use": 100,
+          "memory-use": 204800,
+          "requests": 100,
+          "reservation-use": 204800,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "linker",
+          "in-use": 368,
+          "memory-use": 41693296,
+          "requests": 765,
+          "reservation-use": 41697392,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768,
+            65536
+          ]
+        },
+        {
+          "type": "lockf",
+          "in-use": 25,
+          "memory-use": 5568,
+          "requests": 168375,
+          "reservation-use": 5568,
+          "size": [
+            64,
+            128,
+            256
+          ]
+        },
+        {
+          "type": "loginclass",
+          "in-use": 2,
+          "memory-use": 256,
+          "requests": 4,
+          "reservation-use": 256,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "devbuf",
+          "in-use": 1699,
+          "memory-use": 12390128,
+          "requests": 602924,
+          "reservation-use": 12390128,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768
+          ]
+        },
+        {
+          "type": "temp",
+          "in-use": 17,
+          "memory-use": 54544,
+          "requests": 7366756,
+          "reservation-use": 54544,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768,
+            65536
+          ]
+        },
+        {
+          "type": "module",
+          "in-use": 635,
+          "memory-use": 162560,
+          "requests": 635,
+          "reservation-use": 162560,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "mtx_pool",
+          "in-use": 3,
+          "memory-use": 90112,
+          "requests": 3,
+          "reservation-use": 90112,
+          "size": [
+            4096,
+            16384
+          ]
+        },
+        {
+          "type": "osd",
+          "in-use": 96,
+          "memory-use": 2944,
+          "requests": 1180,
+          "reservation-use": 2944,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024
+          ]
+        },
+        {
+          "type": "pmchooks",
+          "in-use": 1,
+          "memory-use": 256,
+          "requests": 1,
+          "reservation-use": 256,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "pmc",
+          "in-use": 1,
+          "memory-use": 128,
+          "requests": 1,
+          "reservation-use": 128,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "session",
+          "in-use": 25,
+          "memory-use": 6400,
+          "requests": 43869,
+          "reservation-use": 6400,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "proc",
+          "in-use": 3,
+          "memory-use": 540672,
+          "requests": 3,
+          "reservation-use": 540672,
+          "size": [
+            16384
+          ]
+        },
+        {
+          "type": "subproc",
+          "in-use": 193,
+          "memory-use": 480128,
+          "requests": 334053,
+          "reservation-use": 480128,
+          "size": [
+            384,
+            8192
+          ]
+        },
+        {
+          "type": "cred",
+          "in-use": 54,
+          "memory-use": 20736,
+          "requests": 405690,
+          "reservation-use": 20736,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "plimit",
+          "in-use": 20,
+          "memory-use": 7680,
+          "requests": 665963,
+          "reservation-use": 7680,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "uidinfo",
+          "in-use": 5,
+          "memory-use": 66048,
+          "requests": 21674,
+          "reservation-use": 66048,
+          "size": [
+            128,
+            65536
+          ]
+        },
+        {
+          "type": "dumper",
+          "in-use": 2,
+          "memory-use": 768,
+          "requests": 2,
+          "reservation-use": 768,
+          "size": [
+            256,
+            512
+          ]
+        },
+        {
+          "type": "sysctl",
+          "in-use": 1,
+          "memory-use": 32,
+          "requests": 1426,
+          "reservation-use": 32,
+          "size": [
+            32,
+            64
+          ]
+        },
+        {
+          "type": "sysctloid",
+          "in-use": 44609,
+          "memory-use": 4507296,
+          "requests": 44964,
+          "reservation-use": 4507296,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256
+          ]
+        },
+        {
+          "type": "sysctltmp",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 73364,
+          "reservation-use": 0,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            1024
+          ]
+        },
+        {
+          "type": "tidhash",
+          "in-use": 3,
+          "memory-use": 573440,
+          "requests": 3,
+          "reservation-use": 573440,
+          "size": [
+            16384,
+            32768
+          ]
+        },
+        {
+          "type": "callout",
+          "in-use": 4,
+          "memory-use": 2097152,
+          "requests": 4,
+          "reservation-use": 2097152,
+          "size": []
+        },
+        {
+          "type": "umtx",
+          "in-use": 800,
+          "memory-use": 153600,
+          "requests": 800,
+          "reservation-use": 153600,
+          "size": [
+            128,
+            256
+          ]
+        },
+        {
+          "type": "p1003.1b",
+          "in-use": 1,
+          "memory-use": 16,
+          "requests": 1,
+          "reservation-use": 16,
+          "size": [
+            16
+          ]
+        },
+        {
+          "type": "SWAP",
+          "in-use": 1,
+          "memory-use": 135168,
+          "requests": 1,
+          "reservation-use": 135168,
+          "size": []
+        },
+        {
+          "type": "bus",
+          "in-use": 1455,
+          "memory-use": 223904,
+          "requests": 77950,
+          "reservation-use": 223904,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            4096
+          ]
+        },
+        {
+          "type": "bus-sc",
+          "in-use": 82,
+          "memory-use": 3579552,
+          "requests": 72311,
+          "reservation-use": 3579552,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768,
+            65536
+          ]
+        },
+        {
+          "type": "devstat",
+          "in-use": 6,
+          "memory-use": 12480,
+          "requests": 6,
+          "reservation-use": 12480,
+          "size": [
+            64,
+            4096
+          ]
+        },
+        {
+          "type": "eventhandler",
+          "in-use": 143,
+          "memory-use": 24192,
+          "requests": 143,
+          "reservation-use": 24192,
+          "size": [
+            128,
+            256
+          ]
+        },
+        {
+          "type": "firmware",
+          "in-use": 2,
+          "memory-use": 288,
+          "requests": 2,
+          "reservation-use": 288,
+          "size": [
+            32,
+            256
+          ]
+        },
+        {
+          "type": "gtaskqueue",
+          "in-use": 30,
+          "memory-use": 201648,
+          "requests": 30,
+          "reservation-use": 201648,
+          "size": [
+            16,
+            32,
+            512,
+            65536
+          ]
+        },
+        {
+          "type": "kobj",
+          "in-use": 431,
+          "memory-use": 3530752,
+          "requests": 650,
+          "reservation-use": 3530752,
+          "size": [
+            8192
+          ]
+        },
+        {
+          "type": "Per-cpu",
+          "in-use": 1,
+          "memory-use": 64,
+          "requests": 1,
+          "reservation-use": 64,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "rman",
+          "in-use": 220,
+          "memory-use": 47296,
+          "requests": 222,
+          "reservation-use": 47296,
+          "size": [
+            64,
+            256
+          ]
+        },
+        {
+          "type": "sbuf",
+          "in-use": 1,
+          "memory-use": 128,
+          "requests": 46779,
+          "reservation-use": 128,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            65536
+          ]
+        },
+        {
+          "type": "stack",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 480,
+          "reservation-use": 0,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "taskqueue",
+          "in-use": 144,
+          "memory-use": 28768,
+          "requests": 1305,
+          "reservation-use": 28768,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            512
+          ]
+        },
+        {
+          "type": "terminal",
+          "in-use": 11,
+          "memory-use": 4224,
+          "requests": 11,
+          "reservation-use": 4224,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "Unitno",
+          "in-use": 27,
+          "memory-use": 3328,
+          "requests": 757,
+          "reservation-use": 3328,
+          "size": [
+            64,
+            128
+          ]
+        },
+        {
+          "type": "vmem",
+          "in-use": 4,
+          "memory-use": 2240512,
+          "requests": 9,
+          "reservation-use": 2240512,
+          "size": [
+            4096,
+            8192,
+            16384,
+            32768,
+            65536
+          ]
+        },
+        {
+          "type": "eventfd",
+          "in-use": 17,
+          "memory-use": 4352,
+          "requests": 17,
+          "reservation-use": 4352,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "ioctlops",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 65907,
+          "reservation-use": 0,
+          "size": [
+            256,
+            384,
+            512,
+            1024
+          ]
+        },
+        {
+          "type": "select",
+          "in-use": 29,
+          "memory-use": 7424,
+          "requests": 1909,
+          "reservation-use": 7424,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "iov",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 22905013,
+          "reservation-use": 0,
+          "size": [
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096
+          ]
+        },
+        {
+          "type": "selfd",
+          "in-use": 108,
+          "memory-use": 13824,
+          "requests": 627820977,
+          "reservation-use": 13824,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "procdesc",
+          "in-use": 5,
+          "memory-use": 1280,
+          "requests": 29,
+          "reservation-use": 1280,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "timerfd",
+          "in-use": 1,
+          "memory-use": 512,
+          "requests": 189,
+          "reservation-use": 512,
+          "size": [
+            512
+          ]
+        },
+        {
+          "type": "msg",
+          "in-use": 4,
+          "memory-use": 32768,
+          "requests": 4,
+          "reservation-use": 32768,
+          "size": [
+            4096,
+            8192,
+            16384
+          ]
+        },
+        {
+          "type": "sem",
+          "in-use": 4,
+          "memory-use": 118784,
+          "requests": 4,
+          "reservation-use": 118784,
+          "size": [
+            4096,
+            8192
+          ]
+        },
+        {
+          "type": "shm",
+          "in-use": 3,
+          "memory-use": 36864,
+          "requests": 5,
+          "reservation-use": 36864,
+          "size": [
+            2048,
+            32768
+          ]
+        },
+        {
+          "type": "tty",
+          "in-use": 15,
+          "memory-use": 30720,
+          "requests": 92,
+          "reservation-use": 30720,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "pts",
+          "in-use": 2,
+          "memory-use": 1024,
+          "requests": 79,
+          "reservation-use": 1024,
+          "size": [
+            512
+          ]
+        },
+        {
+          "type": "shmfd",
+          "in-use": 5,
+          "memory-use": 17920,
+          "requests": 12,
+          "reservation-use": 17920,
+          "size": [
+            384,
+            16384
+          ]
+        },
+        {
+          "type": "soname",
+          "in-use": 19,
+          "memory-use": 1744,
+          "requests": 58800,
+          "reservation-use": 1744,
+          "size": [
+            16,
+            32,
+            64,
+            128
+          ]
+        },
+        {
+          "type": "pcb",
+          "in-use": 17,
+          "memory-use": 18899040,
+          "requests": 396,
+          "reservation-use": 18899040,
+          "size": [
+            16,
+            64,
+            384,
+            2048,
+            4096
+          ]
+        },
+        {
+          "type": "acl",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 53418,
+          "reservation-use": 0,
+          "size": [
+            4096
+          ]
+        },
+        {
+          "type": "biobuf",
+          "in-use": 7,
+          "memory-use": 14336,
+          "requests": 7,
+          "reservation-use": 14336,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "vfscache",
+          "in-use": 3,
+          "memory-use": 33560576,
+          "requests": 3,
+          "reservation-use": 33560576,
+          "size": [
+            2048,
+            4096
+          ]
+        },
+        {
+          "type": "vfs_hash",
+          "in-use": 1,
+          "memory-use": 16777216,
+          "requests": 1,
+          "reservation-use": 16777216,
+          "size": []
+        },
+        {
+          "type": "vnodes",
+          "in-use": 1,
+          "memory-use": 512,
+          "requests": 1,
+          "reservation-use": 512,
+          "size": [
+            512
+          ]
+        },
+        {
+          "type": "namei_tracker",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 163,
+          "reservation-use": 0,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "mount",
+          "in-use": 722,
+          "memory-use": 47040,
+          "requests": 1300,
+          "reservation-use": 47040,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            1024
+          ]
+        },
+        {
+          "type": "statfs",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 48363,
+          "reservation-use": 0,
+          "size": [
+            4096
+          ]
+        },
+        {
+          "type": "VN POLL",
+          "in-use": 20,
+          "memory-use": 5120,
+          "requests": 40,
+          "reservation-use": 5120,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "vnodemarker",
+          "in-use": 3,
+          "memory-use": 3072,
+          "requests": 238122,
+          "reservation-use": 3072,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "chacha20random",
+          "in-use": 1,
+          "memory-use": 1024,
+          "requests": 1,
+          "reservation-use": 1024,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "zlib",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 17,
+          "reservation-use": 0,
+          "size": [
+            8192
+          ]
+        },
+        {
+          "type": "BPF",
+          "in-use": 10,
+          "memory-use": 19456,
+          "requests": 10,
+          "reservation-use": 19456,
+          "size": [
+            256,
+            1024,
+            4096
+          ]
+        },
+        {
+          "type": "ifnet",
+          "in-use": 3,
+          "memory-use": 8448,
+          "requests": 3,
+          "reservation-use": 8448,
+          "size": [
+            256,
+            4096
+          ]
+        },
+        {
+          "type": "ifaddr",
+          "in-use": 41,
+          "memory-use": 20432,
+          "requests": 41,
+          "reservation-use": 20432,
+          "size": [
+            16,
+            64,
+            128,
+            384,
+            512,
+            1024,
+            4096,
+            8192
+          ]
+        },
+        {
+          "type": "ether_multi",
+          "in-use": 17,
+          "memory-use": 2368,
+          "requests": 17,
+          "reservation-use": 2368,
+          "size": [
+            16,
+            32,
+            64,
+            256
+          ]
+        },
+        {
+          "type": "clone",
+          "in-use": 8,
+          "memory-use": 3072,
+          "requests": 8,
+          "reservation-use": 3072,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "lltable",
+          "in-use": 11,
+          "memory-use": 6656,
+          "requests": 4433,
+          "reservation-use": 6656,
+          "size": [
+            384,
+            512,
+            1024
+          ]
+        },
+        {
+          "type": "pfil",
+          "in-use": 5,
+          "memory-use": 1280,
+          "requests": 5,
+          "reservation-use": 1280,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "nhops",
+          "in-use": 6,
+          "memory-use": 1280,
+          "requests": 6,
+          "reservation-use": 1280,
+          "size": [
+            128,
+            256
+          ]
+        },
+        {
+          "type": "routetbl",
+          "in-use": 43,
+          "memory-use": 18496,
+          "requests": 131,
+          "reservation-use": 18496,
+          "size": [
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096
+          ]
+        },
+        {
+          "type": "vnet",
+          "in-use": 1,
+          "memory-use": 128,
+          "requests": 1,
+          "reservation-use": 128,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "vnet_data",
+          "in-use": 2,
+          "memory-use": 376832,
+          "requests": 2,
+          "reservation-use": 376832,
+          "size": []
+        },
+        {
+          "type": "vnet_data_free",
+          "in-use": 1,
+          "memory-use": 64,
+          "requests": 1,
+          "reservation-use": 64,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "igmp",
+          "in-use": 2,
+          "memory-use": 512,
+          "requests": 2,
+          "reservation-use": 512,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "in_multi",
+          "in-use": 2,
+          "memory-use": 768,
+          "requests": 2,
+          "reservation-use": 768,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "encap_export_host",
+          "in-use": 8,
+          "memory-use": 896,
+          "requests": 8,
+          "reservation-use": 896,
+          "size": [
+            64,
+            128
+          ]
+        },
+        {
+          "type": "IP reass",
+          "in-use": 1,
+          "memory-use": 245760,
+          "requests": 1,
+          "reservation-use": 245760,
+          "size": []
+        },
+        {
+          "type": "CC Mem",
+          "in-use": 3,
+          "memory-use": 384,
+          "requests": 632,
+          "reservation-use": 384,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "tfo_ccache",
+          "in-use": 1,
+          "memory-use": 262144,
+          "requests": 1,
+          "reservation-use": 262144,
+          "size": []
+        },
+        {
+          "type": "hostcache",
+          "in-use": 1,
+          "memory-use": 65536,
+          "requests": 1,
+          "reservation-use": 65536,
+          "size": [
+            65536
+          ]
+        },
+        {
+          "type": "tcpfunc",
+          "in-use": 1,
+          "memory-use": 128,
+          "requests": 1,
+          "reservation-use": 128,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "syncache",
+          "in-use": 1,
+          "memory-use": 131072,
+          "requests": 1,
+          "reservation-use": 131072,
+          "size": []
+        },
+        {
+          "type": "in6_multi",
+          "in-use": 15,
+          "memory-use": 1920,
+          "requests": 15,
+          "reservation-use": 1920,
+          "size": [
+            64,
+            256
+          ]
+        },
+        {
+          "type": "mld",
+          "in-use": 2,
+          "memory-use": 256,
+          "requests": 2,
+          "reservation-use": 256,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "ip6ndp",
+          "in-use": 3,
+          "memory-use": 384,
+          "requests": 3,
+          "reservation-use": 384,
+          "size": [
+            64,
+            256
+          ]
+        },
+        {
+          "type": "inpcbpolicy",
+          "in-use": 6,
+          "memory-use": 384,
+          "requests": 4119,
+          "reservation-use": 384,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "secasvar",
+          "in-use": 1,
+          "memory-use": 2048,
+          "requests": 1,
+          "reservation-use": 2048,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "sahead",
+          "in-use": 1,
+          "memory-use": 2048,
+          "requests": 1,
+          "reservation-use": 2048,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "ipsecpolicy",
+          "in-use": 1,
+          "memory-use": 2048,
+          "requests": 1,
+          "reservation-use": 2048,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "ipsec-saq",
+          "in-use": 2,
+          "memory-use": 4096,
+          "requests": 2,
+          "reservation-use": 4096,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "netlink",
+          "in-use": 1,
+          "memory-use": 256,
+          "requests": 26308320,
+          "reservation-use": 256,
+          "size": [
+            256,
+            2048,
+            4096
+          ]
+        },
+        {
+          "type": "crypto",
+          "in-use": 4,
+          "memory-use": 1408,
+          "requests": 4,
+          "reservation-use": 1408,
+          "size": [
+            64,
+            256,
+            1024
+          ]
+        },
+        {
+          "type": "audit_evclass",
+          "in-use": 240,
+          "memory-use": 15360,
+          "requests": 302,
+          "reservation-use": 15360,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "ufs_quota",
+          "in-use": 1,
+          "memory-use": 16777216,
+          "requests": 1,
+          "reservation-use": 16777216,
+          "size": []
+        },
+        {
+          "type": "vm_pgdata",
+          "in-use": 1,
+          "memory-use": 256,
+          "requests": 1,
+          "reservation-use": 256,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "UMA",
+          "in-use": 303,
+          "memory-use": 5600,
+          "requests": 303,
+          "reservation-use": 5600,
+          "size": [
+            16,
+            32
+          ]
+        },
+        {
+          "type": "rpc",
+          "in-use": 8,
+          "memory-use": 17536,
+          "requests": 8,
+          "reservation-use": 17536,
+          "size": [
+            128,
+            256,
+            8192
+          ]
+        },
+        {
+          "type": "intr",
+          "in-use": 117,
+          "memory-use": 2351424,
+          "requests": 120,
+          "reservation-use": 2351424,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            8192
+          ]
+        },
+        {
+          "type": "busdma",
+          "in-use": 4115,
+          "memory-use": 526848,
+          "requests": 4115,
+          "reservation-use": 526848,
+          "size": [
+            128,
+            256
+          ]
+        },
+        {
+          "type": "bounce",
+          "in-use": 4114,
+          "memory-use": 16850944,
+          "requests": 4114,
+          "reservation-use": 16850944,
+          "size": []
+        },
+        {
+          "type": "GICv3 ITS",
+          "in-use": 73,
+          "memory-use": 1471232,
+          "requests": 73,
+          "reservation-use": 1471232,
+          "size": [
+            16,
+            128,
+            384,
+            65536
+          ]
+        },
+        {
+          "type": "GICv3",
+          "in-use": 9,
+          "memory-use": 271920,
+          "requests": 9,
+          "reservation-use": 271920,
+          "size": [
+            16,
+            32,
+            256
+          ]
+        },
+        {
+          "type": "CPU ID",
+          "in-use": 0,
+          "memory-use": 0,
+          "requests": 1,
+          "reservation-use": 0,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "nexusdev",
+          "in-use": 6,
+          "memory-use": 192,
+          "requests": 6,
+          "reservation-use": 192,
+          "size": [
+            32
+          ]
+        },
+        {
+          "type": "undefhandler",
+          "in-use": 4,
+          "memory-use": 256,
+          "requests": 4,
+          "reservation-use": 256,
+          "size": [
+            64
+          ]
+        },
+        {
+          "type": "panfrost",
+          "in-use": 154,
+          "memory-use": 1771376,
+          "requests": 876746,
+          "reservation-use": 1771376,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768
+          ]
+        },
+        {
+          "type": "panfrost1",
+          "in-use": 152,
+          "memory-use": 58368,
+          "requests": 139215817,
+          "reservation-use": 58368,
+          "size": [
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048
+          ]
+        },
+        {
+          "type": "panfrost2",
+          "in-use": 152,
+          "memory-use": 155648,
+          "requests": 876754,
+          "reservation-use": 155648,
+          "size": [
+            1024
+          ]
+        },
+        {
+          "type": "panfrost3",
+          "in-use": 35,
+          "memory-use": 8960,
+          "requests": 46113021,
+          "reservation-use": 8960,
+          "size": [
+            256
+          ]
+        },
+        {
+          "type": "coresight",
+          "in-use": 15,
+          "memory-use": 1920,
+          "requests": 15,
+          "reservation-use": 1920,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "coresight",
+          "in-use": 15,
+          "memory-use": 1920,
+          "requests": 15,
+          "reservation-use": 1920,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "solaris",
+          "in-use": 2835773,
+          "memory-use": 1571048784,
+          "requests": 3651025202,
+          "reservation-use": 1571048784,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768
+          ]
+        },
+        {
+          "type": "kstat_data",
+          "in-use": 58,
+          "memory-use": 118784,
+          "requests": 58,
+          "reservation-use": 118784,
+          "size": [
+            2048
+          ]
+        },
+        {
+          "type": "taskq",
+          "in-use": 2,
+          "memory-use": 768,
+          "requests": 2,
+          "reservation-use": 768,
+          "size": [
+            256,
+            512
+          ]
+        },
+        {
+          "type": "sfs_nodes",
+          "in-use": 54,
+          "memory-use": 20736,
+          "requests": 54,
+          "reservation-use": 20736,
+          "size": [
+            384
+          ]
+        },
+        {
+          "type": "vmm",
+          "in-use": 4,
+          "memory-use": 4928,
+          "requests": 8,
+          "reservation-use": 4928,
+          "size": [
+            64,
+            384,
+            4096
+          ]
+        },
+        {
+          "type": "vmmdev",
+          "in-use": 3,
+          "memory-use": 272,
+          "requests": 14,
+          "reservation-use": 272,
+          "size": [
+            16,
+            128,
+            256
+          ]
+        },
+        {
+          "type": "vmm stat",
+          "in-use": 2,
+          "memory-use": 256,
+          "requests": 4,
+          "reservation-use": 256,
+          "size": [
+            128
+          ]
+        },
+        {
+          "type": "ARM VMM HYP",
+          "in-use": 3,
+          "memory-use": 12288,
+          "requests": 6,
+          "reservation-use": 12288,
+          "size": [
+            4096
+          ]
+        },
+        {
+          "type": "ARM VMM VGIC V3",
+          "in-use": 4,
+          "memory-use": 143488,
+          "requests": 8,
+          "reservation-use": 143488,
+          "size": [
+            128,
+            8192
+          ]
+        },
+        {
+          "type": "solaris",
+          "in-use": 294252,
+          "memory-use": 24215904,
+          "requests": 300075,
+          "reservation-use": 24215904,
+          "size": [
+            16,
+            32,
+            64,
+            128,
+            256,
+            384,
+            512,
+            1024,
+            2048,
+            4096,
+            8192,
+            16384,
+            32768,
+            65536
+          ]
+        },
+        {
+          "type": "fbt",
+          "in-use": 64786,
+          "memory-use": 17109248,
+          "requests": 64948,
+          "reservation-use": 17109248,
+          "size": [
+            64,
+            256
+          ]
+        },
+        {
+          "type": "SDT",
+          "in-use": 46,
+          "memory-use": 3312,
+          "requests": 46,
+          "reservation-use": 3312,
+          "size": [
+            16,
+            128
+          ]
+        }
+      ]
+    },
+    "memory-zone-statistics": {
+      "zone": [
+        {
+          "name": "kstack_cache",
+          "size": 28672,
+          "limit": 0,
+          "used": 353,
+          "free": 7,
+          "requests": 14981,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "buf free cache",
+          "size": 1328,
+          "limit": 0,
+          "used": 14,
+          "free": 18,
+          "requests": 14,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vm pgcache",
+          "size": 176,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vm pgcache",
+          "size": 176,
+          "limit": 0,
+          "used": 536226,
+          "free": 505,
+          "requests": 52088262,
+          "fail": 90,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vm pgcache",
+          "size": 176,
+          "limit": 0,
+          "used": 3086494,
+          "free": 91,
+          "requests": 58415469,
+          "fail": 22,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "debugnet_mbuf",
+          "size": 512,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 16640,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "debugnet_mbuf_cluster",
+          "size": 2048,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 16384,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "debugnet_mbuf_packet",
+          "size": 2048,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "UMA Kegs",
+          "size": 512,
+          "limit": 0,
+          "used": 261,
+          "free": 12,
+          "requests": 261,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "UMA Zones",
+          "size": 1408,
+          "limit": 0,
+          "used": 275,
+          "free": 3,
+          "requests": 275,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "UMA Slabs 0",
+          "size": 160,
+          "limit": 0,
+          "used": 2362271,
+          "free": 30425,
+          "requests": 7960522,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "UMA Slabs 1",
+          "size": 224,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "UMA Hash",
+          "size": 512,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "2 Bucket",
+          "size": 64,
+          "limit": 0,
+          "used": 645,
+          "free": 3701,
+          "requests": 7283072,
+          "fail": 4,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "4 Bucket",
+          "size": 96,
+          "limit": 0,
+          "used": 148,
+          "free": 2540,
+          "requests": 6548437,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "8 Bucket",
+          "size": 160,
+          "limit": 0,
+          "used": 228,
+          "free": 1897,
+          "requests": 5741655,
+          "fail": 469,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "16 Bucket",
+          "size": 288,
+          "limit": 0,
+          "used": 267,
+          "free": 3639,
+          "requests": 145511688,
+          "fail": 29,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "32 Bucket",
+          "size": 512,
+          "limit": 0,
+          "used": 241,
+          "free": 1159,
+          "requests": 10451750,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "64 Bucket",
+          "size": 1024,
+          "limit": 0,
+          "used": 222,
+          "free": 502,
+          "requests": 22885521,
+          "fail": 1113,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "128 Bucket",
+          "size": 2048,
+          "limit": 0,
+          "used": 199,
+          "free": 443,
+          "requests": 15291724,
+          "fail": 84248,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "256 Bucket",
+          "size": 4096,
+          "limit": 0,
+          "used": 287,
+          "free": 262,
+          "requests": 2218686,
+          "fail": 539476,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "SMR SHARED",
+          "size": 32,
+          "limit": 0,
+          "used": 8,
+          "free": 247,
+          "requests": 8,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "SMR CPU",
+          "size": 48,
+          "limit": 0,
+          "used": 8,
+          "free": 247,
+          "requests": 8,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vmem",
+          "size": 3328,
+          "limit": 0,
+          "used": 5,
+          "free": 4,
+          "requests": 5,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vmem btag",
+          "size": 96,
+          "limit": 0,
+          "used": 743875,
+          "free": 8743,
+          "requests": 1490609,
+          "fail": 11961,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "VM OBJECT",
+          "size": 480,
+          "limit": 0,
+          "used": 208681,
+          "free": 112383,
+          "requests": 89178246,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "RADIX NODE",
+          "size": 160,
+          "limit": 0,
+          "used": 482179,
+          "free": 21445,
+          "requests": 54768955,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "KMAP ENTRY",
+          "size": 224,
+          "limit": 0,
+          "used": 1647,
+          "free": 5,
+          "requests": 1647,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "MAP ENTRY",
+          "size": 224,
+          "limit": 0,
+          "used": 6047,
+          "free": 3115,
+          "requests": 165496579,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "VMSPACE",
+          "size": 1072,
+          "limit": 0,
+          "used": 34,
+          "free": 106,
+          "requests": 333896,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "fakepg",
+          "size": 176,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pcpu-4",
+          "size": 4,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pcpu-8",
+          "size": 8,
+          "limit": 0,
+          "used": 4405,
+          "free": 459,
+          "requests": 4407,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pcpu-16",
+          "size": 16,
+          "limit": 0,
+          "used": 30,
+          "free": 482,
+          "requests": 30,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pcpu-32",
+          "size": 32,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pcpu-64",
+          "size": 64,
+          "limit": 0,
+          "used": 405,
+          "free": 875,
+          "requests": 405,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 92,
+          "free": 1402,
+          "requests": 876313,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 176515,
+          "free": 1022,
+          "requests": 21183304,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 81,
+          "free": 1662,
+          "requests": 23495235,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 135,
+          "free": 1110,
+          "requests": 20402,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 39,
+          "free": 1206,
+          "requests": 257,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 984,
+          "free": 759,
+          "requests": 76400,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 1,
+          "free": 995,
+          "requests": 12694,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16",
+          "size": 16,
+          "limit": 0,
+          "used": 140,
+          "free": 1105,
+          "requests": 4250,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 9,
+          "free": 866,
+          "requests": 12,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 314403,
+          "free": 135472,
+          "requests": 449518770,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 319,
+          "free": 1431,
+          "requests": 1856351,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 105,
+          "free": 1020,
+          "requests": 5026,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 6,
+          "free": 1119,
+          "requests": 1445,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 242,
+          "free": 1133,
+          "requests": 385639,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 7,
+          "free": 1118,
+          "requests": 66830,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32",
+          "size": 32,
+          "limit": 0,
+          "used": 53,
+          "free": 1197,
+          "requests": 22810497,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 22,
+          "free": 797,
+          "requests": 24,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 44561,
+          "free": 39040,
+          "requests": 367996320,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 168,
+          "free": 1407,
+          "requests": 31448092,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 59,
+          "free": 1012,
+          "requests": 23294,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 266,
+          "free": 1057,
+          "requests": 1748,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 65,
+          "free": 1258,
+          "requests": 171624,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 18,
+          "free": 1053,
+          "requests": 670,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-64",
+          "size": 64,
+          "limit": 0,
+          "used": 84,
+          "free": 987,
+          "requests": 499,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 10,
+          "free": 393,
+          "requests": 10,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 210545,
+          "free": 88791,
+          "requests": 21237269,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 329,
+          "free": 694,
+          "requests": 78439542,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 134,
+          "free": 765,
+          "requests": 627852087,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 209,
+          "free": 690,
+          "requests": 709585,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 5795,
+          "free": 653,
+          "requests": 379321,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 31,
+          "free": 620,
+          "requests": 1427,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-128",
+          "size": 128,
+          "limit": 0,
+          "used": 35,
+          "free": 492,
+          "requests": 2042,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 69,
+          "free": 186,
+          "requests": 129,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 305963,
+          "free": 46447,
+          "requests": 154422383,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 65529,
+          "free": 426,
+          "requests": 108531195,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 61,
+          "free": 314,
+          "requests": 7677844,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 713,
+          "free": 292,
+          "requests": 26432604,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 1349,
+          "free": 331,
+          "requests": 30830,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 559,
+          "free": 251,
+          "requests": 3999110,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-256",
+          "size": 256,
+          "limit": 0,
+          "used": 52,
+          "free": 203,
+          "requests": 7377,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 142,
+          "free": 68,
+          "requests": 142,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 1928424,
+          "free": 134946,
+          "requests": 1657978745,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 27,
+          "free": 93,
+          "requests": 203,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 212,
+          "free": 168,
+          "requests": 410030,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 71,
+          "free": 49,
+          "requests": 71,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 186,
+          "free": 174,
+          "requests": 11552,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 76,
+          "free": 74,
+          "requests": 79,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-384",
+          "size": 384,
+          "limit": 0,
+          "used": 20,
+          "free": 100,
+          "requests": 86738,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 6,
+          "free": 26,
+          "requests": 6,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 48322,
+          "free": 17446,
+          "requests": 410016829,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 5,
+          "free": 211,
+          "requests": 15201939,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 9,
+          "free": 55,
+          "requests": 837,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 8,
+          "free": 112,
+          "requests": 85,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 22,
+          "free": 186,
+          "requests": 22374,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 1,
+          "free": 31,
+          "requests": 1,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-512",
+          "size": 512,
+          "limit": 0,
+          "used": 11,
+          "free": 109,
+          "requests": 1990,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 9,
+          "free": 71,
+          "requests": 195,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 88930,
+          "free": 12702,
+          "requests": 438684152,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 4,
+          "free": 28,
+          "requests": 15,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 103,
+          "free": 57,
+          "requests": 2746,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 98,
+          "free": 94,
+          "requests": 6325191,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 26,
+          "free": 38,
+          "requests": 63,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 12,
+          "free": 4,
+          "requests": 12,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 3,
+          "free": 61,
+          "requests": 88,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 17,
+          "free": 47,
+          "requests": 3998750,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 106,
+          "free": 38,
+          "requests": 181807,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 8,
+          "free": 46,
+          "requests": 173,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 178,
+          "free": 14,
+          "requests": 1598,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 15,
+          "free": 37,
+          "requests": 943532,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 42,
+          "free": 14,
+          "requests": 73,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 2,
+          "free": 6,
+          "requests": 2,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 2,
+          "free": 14,
+          "requests": 26,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 13,
+          "free": 9,
+          "requests": 26,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 604,
+          "free": 91,
+          "requests": 291699722,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 1,
+          "free": 7,
+          "requests": 12680,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 9,
+          "free": 11,
+          "requests": 56098,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 2,
+          "free": 8,
+          "requests": 1072,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 287,
+          "free": 9,
+          "requests": 3351,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 7,
+          "free": 7,
+          "requests": 48370,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 1,
+          "free": 11,
+          "requests": 32,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 55,
+          "free": 24,
+          "requests": 333916,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 56934,
+          "free": 375,
+          "requests": 23645204,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 0,
+          "free": 3,
+          "requests": 17,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 434,
+          "free": 2,
+          "requests": 1686,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 3,
+          "free": 4,
+          "requests": 81,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 10,
+          "free": 1,
+          "requests": 11,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 19,
+          "free": 8,
+          "requests": 1080,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 0,
+          "free": 3,
+          "requests": 58,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 7,
+          "free": 6,
+          "requests": 16,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 3,
+          "free": 13,
+          "requests": 1874503,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 6,
+          "free": 4,
+          "requests": 2282,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 3,
+          "free": 1,
+          "requests": 4,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 524,
+          "free": 2,
+          "requests": 531,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 0,
+          "free": 1,
+          "requests": 1,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 0,
+          "free": 6,
+          "requests": 12,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 4,
+          "free": 0,
+          "requests": 4,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 4,
+          "free": 10,
+          "requests": 108,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 0,
+          "free": 1,
+          "requests": 1265,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 1,
+          "free": 0,
+          "requests": 1,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 84,
+          "free": 2,
+          "requests": 87,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 0,
+          "free": 1,
+          "requests": 1,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 0,
+          "free": 4,
+          "requests": 2840,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 7,
+          "free": 1,
+          "requests": 9,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 6,
+          "free": 2,
+          "requests": 236,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 0,
+          "free": 4,
+          "requests": 2814,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 7,
+          "free": 0,
+          "requests": 8,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 0,
+          "free": 1,
+          "requests": 1,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "malloc-65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 5,
+          "free": 6,
+          "requests": 357,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "SLEEPQUEUE",
+          "size": 176,
+          "limit": 0,
+          "used": 401,
+          "free": 166,
+          "requests": 401,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "kenv",
+          "size": 258,
+          "limit": 0,
+          "used": 0,
+          "free": 126,
+          "requests": 454,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "Files",
+          "size": 144,
+          "limit": 0,
+          "used": 242,
+          "free": 458,
+          "requests": 295040917,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "filedesc0",
+          "size": 1808,
+          "limit": 0,
+          "used": 52,
+          "free": 65,
+          "requests": 333912,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "PWD",
+          "size": 80,
+          "limit": 0,
+          "used": 15,
+          "free": 785,
+          "requests": 272724078,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "rl_entry",
+          "size": 80,
+          "limit": 0,
+          "used": 5,
+          "free": 745,
+          "requests": 174258,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "rangeset pctrie nodes",
+          "size": 160,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "TURNSTILE",
+          "size": 272,
+          "limit": 0,
+          "used": 401,
+          "free": 79,
+          "requests": 401,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "umtx pi",
+          "size": 176,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "umtx_shm",
+          "size": 160,
+          "limit": 0,
+          "used": 2,
+          "free": 123,
+          "requests": 2,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ertt",
+          "size": 96,
+          "limit": 0,
+          "used": 3,
+          "free": 333,
+          "requests": 632,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ertt_txseginfo",
+          "size": 64,
+          "limit": 0,
+          "used": 1,
+          "free": 1574,
+          "requests": 685554,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "swrbuf",
+          "size": 5184,
+          "limit": 64,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "swwbuf",
+          "size": 5184,
+          "limit": 32,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "nfspbuf",
+          "size": 5184,
+          "limit": 64,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vnpbuf",
+          "size": 5184,
+          "limit": 64,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "clpbuf",
+          "size": 5184,
+          "limit": 64,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pbuf",
+          "size": 5184,
+          "limit": 16,
+          "used": 0,
+          "free": 309,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "VFP_save_area",
+          "size": 528,
+          "limit": 0,
+          "used": 3,
+          "free": 32,
+          "requests": 5,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "MAC labels",
+          "size": 80,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "PROC",
+          "size": 2272,
+          "limit": 0,
+          "used": 51,
+          "free": 89,
+          "requests": 333911,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "PGRP",
+          "size": 240,
+          "limit": 0,
+          "used": 27,
+          "free": 357,
+          "requests": 48878,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "THREAD",
+          "size": 2416,
+          "limit": 0,
+          "used": 353,
+          "free": 47,
+          "requests": 14981,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "cpuset",
+          "size": 272,
+          "limit": 0,
+          "used": 15,
+          "free": 105,
+          "requests": 296,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "domainset",
+          "size": 64,
+          "limit": 0,
+          "used": 0,
+          "free": 1071,
+          "requests": 208,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "audit_record",
+          "size": 1456,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "mbuf_packet",
+          "size": 512,
+          "limit": 0,
+          "used": 256,
+          "free": 1522,
+          "requests": 63442860,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "mbuf",
+          "size": 512,
+          "limit": 12851477,
+          "used": 16644,
+          "free": 1394,
+          "requests": 33659237,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "mbuf_cluster",
+          "size": 2048,
+          "limit": 4016086,
+          "used": 18162,
+          "free": 20,
+          "requests": 43816,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "mbuf_jumbo_page",
+          "size": 4096,
+          "limit": 2008043,
+          "used": 0,
+          "free": 757,
+          "requests": 3422,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "mbuf_jumbo_9k",
+          "size": 9216,
+          "limit": 594975,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "mbuf_jumbo_16k",
+          "size": 16384,
+          "limit": 334673,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "epoch_record pcpu",
+          "size": 512,
+          "limit": 0,
+          "used": 4,
+          "free": 28,
+          "requests": 4,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ttyinq",
+          "size": 176,
+          "limit": 0,
+          "used": 390,
+          "free": 314,
+          "requests": 2850,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ttyoutq",
+          "size": 256,
+          "limit": 0,
+          "used": 208,
+          "free": 332,
+          "requests": 1520,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "DEVCTL",
+          "size": 1024,
+          "limit": 1000,
+          "used": 0,
+          "free": 104,
+          "requests": 394,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "drm_sched_fence",
+          "size": 400,
+          "limit": 0,
+          "used": 35,
+          "free": 370,
+          "requests": 46113021,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "g_bio",
+          "size": 592,
+          "limit": 0,
+          "used": 0,
+          "free": 104,
+          "requests": 11997521,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "vtnet_tx_hdr",
+          "size": 32,
+          "limit": 0,
+          "used": 0,
+          "free": 250,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "cryptop",
+          "size": 432,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "taskq_zone",
+          "size": 304,
+          "limit": 0,
+          "used": 0,
+          "free": 336,
+          "requests": 3881177,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "VNODE",
+          "size": 832,
+          "limit": 0,
+          "used": 1109384,
+          "free": 39403,
+          "requests": 1199639908,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "BUF TRIE",
+          "size": 160,
+          "limit": 0,
+          "used": 4,
+          "free": 105971,
+          "requests": 4,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "S VFS Cache",
+          "size": 160,
+          "limit": 0,
+          "used": 1311703,
+          "free": 71522,
+          "requests": 1179028798,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "STS VFS Cache",
+          "size": 208,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "L VFS Cache",
+          "size": 384,
+          "limit": 0,
+          "used": 18272,
+          "free": 2948,
+          "requests": 23786125,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "LTS VFS Cache",
+          "size": 432,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "NAMEI",
+          "size": 1024,
+          "limit": 0,
+          "used": 0,
+          "free": 64,
+          "requests": 1670524032,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "NCLNODE",
+          "size": 768,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "TMPFS node",
+          "size": 368,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "DIRHASH",
+          "size": 1024,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "pipe",
+          "size": 1280,
+          "limit": 0,
+          "used": 18,
+          "free": 54,
+          "requests": 185567,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "AIO",
+          "size": 400,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "AIOCB",
+          "size": 976,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "AIOLIO",
+          "size": 416,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "Mountpoints",
+          "size": 3200,
+          "limit": 0,
+          "used": 29,
+          "free": 1,
+          "requests": 29,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "reference_cache",
+          "size": 80,
+          "limit": 0,
+          "used": 3,
+          "free": 997,
+          "requests": 2948147,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zfs_btree_leaf_cache",
+          "size": 4096,
+          "limit": 0,
+          "used": 154,
+          "free": 22,
+          "requests": 1035929,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "metaslab_alloc_trace_cache",
+          "size": 112,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "brt_entry_cache",
+          "size": 192,
+          "limit": 0,
+          "used": 0,
+          "free": 441,
+          "requests": 1014,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ddt_cache",
+          "size": 29424,
+          "limit": 0,
+          "used": 5,
+          "free": 1,
+          "requests": 5,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ddt_entry_flat_cache",
+          "size": 248,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ddt_entry_trad_cache",
+          "size": 432,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ddt_log_entry_flat_cache",
+          "size": 184,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ddt_log_entry_trad_cache",
+          "size": 368,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_cache",
+          "size": 1792,
+          "limit": 0,
+          "used": 8,
+          "free": 127,
+          "requests": 800042482,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_link_cache",
+          "size": 96,
+          "limit": 0,
+          "used": 0,
+          "free": 798,
+          "requests": 360628653,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_512",
+          "size": 512,
+          "limit": 0,
+          "used": 38171,
+          "free": 1085,
+          "requests": 677840822,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_512",
+          "size": 512,
+          "limit": 0,
+          "used": 27429,
+          "free": 46139,
+          "requests": 6287085,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 13269,
+          "free": 67,
+          "requests": 584973,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_1024",
+          "size": 1024,
+          "limit": 0,
+          "used": 23432,
+          "free": 56,
+          "requests": 40472,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_1536",
+          "size": 1536,
+          "limit": 0,
+          "used": 6462,
+          "free": 38,
+          "requests": 38596,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_1536",
+          "size": 1536,
+          "limit": 0,
+          "used": 17248,
+          "free": 32,
+          "requests": 64084,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 2320,
+          "free": 28,
+          "requests": 23012,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_2048",
+          "size": 2048,
+          "limit": 0,
+          "used": 14036,
+          "free": 20,
+          "requests": 24033,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_3072",
+          "size": 3072,
+          "limit": 0,
+          "used": 2226,
+          "free": 22,
+          "requests": 86958,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_3072",
+          "size": 3072,
+          "limit": 0,
+          "used": 21508,
+          "free": 24,
+          "requests": 71150,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 94241,
+          "free": 24,
+          "requests": 1352810,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_4096",
+          "size": 4096,
+          "limit": 0,
+          "used": 54561,
+          "free": 15,
+          "requests": 550405,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_6144",
+          "size": 6144,
+          "limit": 0,
+          "used": 160,
+          "free": 106,
+          "requests": 757887,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_6144",
+          "size": 6144,
+          "limit": 0,
+          "used": 8,
+          "free": 6,
+          "requests": 60231,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 62,
+          "free": 44,
+          "requests": 3930267,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_8192",
+          "size": 8192,
+          "limit": 0,
+          "used": 10,
+          "free": 4,
+          "requests": 42041,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_12288",
+          "size": 12288,
+          "limit": 0,
+          "used": 103,
+          "free": 8,
+          "requests": 563158,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_12288",
+          "size": 12288,
+          "limit": 0,
+          "used": 17,
+          "free": 1,
+          "requests": 46652,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 57907,
+          "free": 385,
+          "requests": 33487189,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_data_buf_16384",
+          "size": 16384,
+          "limit": 0,
+          "used": 14,
+          "free": 13,
+          "requests": 572657,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_24576",
+          "size": 24576,
+          "limit": 0,
+          "used": 51,
+          "free": 2,
+          "requests": 212034,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_32768",
+          "size": 32768,
+          "limit": 0,
+          "used": 26,
+          "free": 8,
+          "requests": 96626,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_49152",
+          "size": 49152,
+          "limit": 0,
+          "used": 38,
+          "free": 5,
+          "requests": 159550,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_65536",
+          "size": 65536,
+          "limit": 0,
+          "used": 15,
+          "free": 5,
+          "requests": 42773,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_98304",
+          "size": 98304,
+          "limit": 0,
+          "used": 11,
+          "free": 6,
+          "requests": 40553,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_131072",
+          "size": 131072,
+          "limit": 0,
+          "used": 954,
+          "free": 234,
+          "requests": 4730706,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_196608",
+          "size": 196608,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_262144",
+          "size": 262144,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_393216",
+          "size": 393216,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_524288",
+          "size": 524288,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_786432",
+          "size": 786432,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_1048576",
+          "size": 1048576,
+          "limit": 0,
+          "used": 0,
+          "free": 1,
+          "requests": 5,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_1572864",
+          "size": 1572864,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_2097152",
+          "size": 2097152,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_3145728",
+          "size": 3145728,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_4194304",
+          "size": 4194304,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_6291456",
+          "size": 6291456,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_8388608",
+          "size": 8388608,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_12582912",
+          "size": 12582912,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zio_buf_comb_16777216",
+          "size": 16777216,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "abd_chunk",
+          "size": 4096,
+          "limit": 0,
+          "used": 2008007,
+          "free": 73,
+          "requests": 4585527,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "sa_cache",
+          "size": 528,
+          "limit": 0,
+          "used": 1109319,
+          "free": 39318,
+          "requests": 1161484909,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "dnode_t",
+          "size": 1664,
+          "limit": 0,
+          "used": 1579516,
+          "free": 134560,
+          "requests": 618110042,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "arc_buf_hdr_t_full",
+          "size": 592,
+          "limit": 0,
+          "used": 478642,
+          "free": 278,
+          "requests": 340792881,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "arc_buf_hdr_t_l2only",
+          "size": 128,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "arc_buf_t",
+          "size": 64,
+          "limit": 0,
+          "used": 68023,
+          "free": 46574,
+          "requests": 424156552,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "dmu_buf_impl_t",
+          "size": 720,
+          "limit": 0,
+          "used": 1634253,
+          "free": 156052,
+          "requests": 1042284375,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "dbuf_dirty_record_t",
+          "size": 464,
+          "limit": 0,
+          "used": 21,
+          "free": 211,
+          "requests": 2851666,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zil_lwb_cache",
+          "size": 544,
+          "limit": 0,
+          "used": 4,
+          "free": 80,
+          "requests": 14133,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zil_zcw_cache",
+          "size": 160,
+          "limit": 0,
+          "used": 0,
+          "free": 325,
+          "requests": 26275,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "sio_cache_0",
+          "size": 160,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "sio_cache_1",
+          "size": 176,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "sio_cache_2",
+          "size": 192,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zap_name",
+          "size": 368,
+          "limit": 0,
+          "used": 0,
+          "free": 154,
+          "requests": 1595282701,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zap_attr_cache",
+          "size": 288,
+          "limit": 0,
+          "used": 0,
+          "free": 126,
+          "requests": 1294,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zap_name_long",
+          "size": 1136,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zap_attr_long_cache",
+          "size": 1056,
+          "limit": 0,
+          "used": 0,
+          "free": 42,
+          "requests": 286766373,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "zfs_znode_cache",
+          "size": 768,
+          "limit": 0,
+          "used": 1109319,
+          "free": 39311,
+          "requests": 1161484909,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ksiginfo",
+          "size": 176,
+          "limit": 0,
+          "used": 124,
+          "free": 206,
+          "requests": 1531,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "itimer",
+          "size": 528,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "KNOTE",
+          "size": 272,
+          "limit": 0,
+          "used": 28,
+          "free": 154,
+          "requests": 301204,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "socket",
+          "size": 1920,
+          "limit": 2094738,
+          "used": 68,
+          "free": 716,
+          "requests": 9713,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "IPsec SA lft_c",
+          "size": 16,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "unpcb",
+          "size": 512,
+          "limit": 2094738,
+          "used": 61,
+          "free": 955,
+          "requests": 5214,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ripcb",
+          "size": 640,
+          "limit": 0,
+          "used": 1,
+          "free": 83,
+          "requests": 353,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tcp_inpcb",
+          "size": 1920,
+          "limit": 0,
+          "used": 3,
+          "free": 47,
+          "requests": 632,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "udp_inpcb",
+          "size": 704,
+          "limit": 0,
+          "used": 2,
+          "free": 86,
+          "requests": 3134,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "udplite_inpcb",
+          "size": 704,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "routing nhops",
+          "size": 512,
+          "limit": 0,
+          "used": 8,
+          "free": 88,
+          "requests": 13,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tcpreass",
+          "size": 80,
+          "limit": 251005,
+          "used": 0,
+          "free": 1050,
+          "requests": 57238,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tcp_log",
+          "size": 432,
+          "limit": 5000000,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tcp_log_id_bucket",
+          "size": 240,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tcp_log_id_node",
+          "size": 192,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "rtentry",
+          "size": 304,
+          "limit": 0,
+          "used": 11,
+          "free": 80,
+          "requests": 13,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ipq",
+          "size": 96,
+          "limit": 51200,
+          "used": 0,
+          "free": 504,
+          "requests": 12,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "syncache",
+          "size": 256,
+          "limit": 15360,
+          "used": 0,
+          "free": 750,
+          "requests": 29,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "hostcache",
+          "size": 80,
+          "limit": 15360,
+          "used": 1,
+          "free": 1049,
+          "requests": 49,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "sackhole",
+          "size": 48,
+          "limit": 0,
+          "used": 0,
+          "free": 830,
+          "requests": 593,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tfo",
+          "size": 4,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "tfo_ccache_entries",
+          "size": 96,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "UIO",
+          "size": 128,
+          "limit": 0,
+          "used": 0,
+          "free": 651,
+          "requests": 35972546,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "swpctrie",
+          "size": 160,
+          "limit": 8032200,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "swblk",
+          "size": 328,
+          "limit": 8032176,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "ada_ccb",
+          "size": 448,
+          "limit": 0,
+          "used": 0,
+          "free": 99,
+          "requests": 118,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "da_ccb",
+          "size": 736,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "bridge_rtnode",
+          "size": 160,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "dtrace_state_cache",
+          "size": 384,
+          "limit": 0,
+          "used": 0,
+          "free": 120,
+          "requests": 34,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        },
+        {
+          "name": "taskq_zone",
+          "size": 304,
+          "limit": 0,
+          "used": 0,
+          "free": 0,
+          "requests": 0,
+          "fail": 0,
+          "sleep": 0,
+          "xdomain": 0
+        }
+      ]
+    }
+  }
+}

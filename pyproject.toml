@@ -59,11 +59,10 @@ addopts = ["-ra"]
 testpaths = ["tests"]
 norecursedirs = ["old-tests"]
 
-# Temporary: vmstat, netstat and spec are pending a fix for the removed
+# Temporary: netstat and spec are pending a fix for the removed
 # core dataset API; drop these excludes once they are ported.
 [tool.ruff]
 extend-exclude = [
-    "pycheribenchplot/vmstat",
     "pycheribenchplot/netstat",
     "pycheribenchplot/spec",
 ]
