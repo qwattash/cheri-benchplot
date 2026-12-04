@@ -1,6 +1,7 @@
 #
 # Utility for standard session and benchmark fixtures
 #
+import copy
 import typing
 import uuid
 from pathlib import Path
@@ -57,6 +58,8 @@ class TaskFactory:
     ) -> "TaskFactory":
         """
         Add an additional benchmark configuration to the session.
+
+        The new configuration inherits the generators registered so far.
         Must be called before build().
         """
         assert self._session is None, "Can not add configurations after build()"
@@ -67,21 +70,29 @@ class TaskFactory:
                 "name": name,
                 "iterations": iterations,
                 "parameters": parameters,
-                "generators": [],
+                "generators": copy.deepcopy(
+                    self._unrolled_config["configurations"][0]["generators"]
+                ),
                 "uuid": str(dataset_id),
             }
         )
         return self
 
     def add_gen_task(self, task_type: typing.Type[Task], task_config: Config = None):
+        """
+        Register a generator task for every configuration of the session.
+
+        Must be called before build().
+        """
         handler = task_type.task_namespace + "." + task_type.task_name
         serialized_task_config = {}
         if task_config:
             # re-serialize task configuration to ensure that the session agrees
             serialized_task_config = task_config.schema().dump(task_config)
 
-        generators = self._unrolled_config["configurations"][0]["generators"]
-        generators.append({"handler": handler, "task_options": serialized_task_config})
+        entry = {"handler": handler, "task_options": serialized_task_config}
+        for config in self._unrolled_config["configurations"]:
+            config["generators"].append(copy.deepcopy(entry))
 
     def quick_with_session(
         self, task_type: typing.Type[Task], task_config: Config = None
@@ -127,7 +138,7 @@ class TaskFactory:
                     rank=1,
                 ),
                 analysis_config,
-                config,
+                task_config=config,
             )
         elif issubclass(task_type, SessionTask):
             # No such thing as a session execution task

@@ -5,9 +5,7 @@
 # to PlotGrid, not on rendered artefacts. One non-mocked smoke test renders a
 # small grid to tmp_path to catch ColRef / config-shape errors the mocks hide.
 #
-import copy
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import polars as pl
 import pytest
@@ -15,7 +13,6 @@ import pytest
 from pycheribenchplot.core.analysis import (
     ParamFilterConfig,
     ParamFilterRule,
-    ParamSliceInfo,
 )
 from pycheribenchplot.core.config import AnalysisConfig
 from pycheribenchplot.core.plot_grid.plot_grid import (
@@ -23,11 +20,11 @@ from pycheribenchplot.core.plot_grid.plot_grid import (
     DerivedColumnConfig,
 )
 from pycheribenchplot.core.task import MissingDependency
-from pycheribenchplot.vmstat import plots
 from pycheribenchplot.vmstat.delta import VMStatDeltaTask
 from pycheribenchplot.vmstat.plots import VMStatPlotConfig, VMStatSlicePlot
 from pycheribenchplot.vmstat.vmstat_exec import VMStatConfig, VMStatExec
 
+from ..util.plot import one_row
 from ..util.session import (
     helper_hook_output_location,
     helper_run_task,
@@ -118,15 +115,15 @@ def inject(session, target: str, before_rows, after_rows) -> VMStatDeltaTask:
     return delta
 
 
-def build_plot_task(session, config: VMStatPlotConfig) -> VMStatSlicePlot:
-    slice_info = ParamSliceInfo(
-        fixed_params={},
-        descriptor_slice=session.parameterization_matrix,
-        free_axes=["target"],
-        rank=1,
-    )
-    analysis_config = AnalysisConfig(baseline={"target": "default"})
-    return VMStatSlicePlot(session, slice_info, analysis_config, task_config=config)
+ANALYSIS_CONFIG = AnalysisConfig(baseline={"target": "default"})
+
+
+def build_plot_task(factory, config: VMStatPlotConfig) -> VMStatSlicePlot:
+    """
+    Build the plot task over the factory session, with the default slice
+    parameterisation and ``target="default"`` as the baseline.
+    """
+    return factory.build_task(VMStatSlicePlot, config, analysis_config=ANALYSIS_CONFIG)
 
 
 def config_for(**overrides) -> VMStatPlotConfig:
@@ -149,32 +146,30 @@ def filter_config(keep=None, drop=None) -> ParamFilterConfig:
 
 
 @pytest.fixture
-def vmstat_session(task_factory):
+def vmstat_factory(task_factory):
     """
-    A two-configuration session (baseline + comparison) with the vmstat generator.
+    A two-configuration session (baseline + comparison) with the vmstat
+    generator on both configurations.
     """
-    factory = task_factory
-    factory.add_configuration(
+    task_factory.add_configuration(
         "comparison", {"target": "comparison"}, iterations=ITERATIONS
     )
     # The baseline configuration must run the same number of iterations as the
     # comparison for the baseline alignment to hold.
-    factory._unrolled_config["configurations"][0]["iterations"] = ITERATIONS
-    factory.add_gen_task(VMStatExec, VMStatConfig())
-    # TaskFactory.add_gen_task only registers on the first configuration.
-    generators = factory._unrolled_config["configurations"][0]["generators"]
-    for config in factory._unrolled_config["configurations"][1:]:
-        config["generators"] = copy.deepcopy(generators)
-    return factory.build()
+    task_factory._unrolled_config["configurations"][0]["iterations"] = ITERATIONS
+    task_factory.add_gen_task(VMStatExec, VMStatConfig())
+    task_factory.build()
+    return task_factory
 
 
 @pytest.fixture
-def make_plot_task(vmstat_session):
+def make_plot_task(vmstat_factory):
     """
     Build a plot task over the default baseline/comparison fixture data.
 
     The caller may override the injected snapshots to exercise error paths.
     """
+    session = vmstat_factory.get_session()
 
     def _make(config=None, baseline=None, comparison=None) -> VMStatSlicePlot:
         base_before, base_after = delta_snapshots(
@@ -183,63 +178,15 @@ def make_plot_task(vmstat_session):
         comp_before, comp_after = delta_snapshots(
             ITERATIONS, comparison or COMPARISON_VALUES
         )
-        inject(vmstat_session, "default", base_before, base_after)
-        inject(vmstat_session, "comparison", comp_before, comp_after)
-        return build_plot_task(vmstat_session, config or config_for())
+        inject(session, "default", base_before, base_after)
+        inject(session, "comparison", comp_before, comp_after)
+        return build_plot_task(vmstat_factory, config or config_for())
 
     return _make
 
 
-@pytest.fixture
-def captured_grid(monkeypatch):
-    """
-    Mock PlotGrid/grid_barplot in vmstat.plots and expose the captured grids.
-
-    Returns the list of PlotGrid stand-ins instantiated during the test; the
-    list is empty when the task never reached the rendering step.
-    """
-    captured = []
-
-    class CapturingPlotGrid:
-        """Stand-in for PlotGrid that records the dataframe it is handed."""
-
-        def __init__(self, target, data, config):
-            self.data = data
-            self.mapped = None
-            self.legend = False
-            captured.append(self)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def map(self, *args, **kwargs):
-            self.mapped = (args, kwargs)
-
-        def add_legend(self):
-            self.legend = True
-
-    monkeypatch.setattr(plots, "PlotGrid", CapturingPlotGrid)
-    monkeypatch.setattr(plots, "grid_barplot", MagicMock())
-    return captured
-
-
-def run_and_capture(task, captured):
-    task.run()
-    assert len(captured) == 1, f"expected one PlotGrid invocation, got {len(captured)}"
-    return captured[0].data
-
-
 def metric_row(df: pl.DataFrame, metric: str, metric_type: str, **filters):
-    rows = df.filter(
-        (pl.col("vmstat_metric") == metric) & (pl.col("_metric_type") == metric_type)
-    )
-    for column, value in filters.items():
-        rows = rows.filter(pl.col(column) == value)
-    assert rows.height == 1, f"{metric}/{metric_type}: {rows.height} rows"
-    return rows.row(0, named=True)
+    return one_row(df, vmstat_metric=metric, _metric_type=metric_type, **filters)
 
 
 # ---------------------------------------------------------------------------
@@ -247,8 +194,8 @@ def metric_row(df: pl.DataFrame, metric: str, metric_type: str, **filters):
 # ---------------------------------------------------------------------------
 
 
-def test_prepared_frame_has_all_metric_types(make_plot_task, captured_grid):
-    df = run_and_capture(make_plot_task(), captured_grid)
+def test_prepared_frame_has_all_metric_types(make_plot_task, plot_capture):
+    df = plot_capture.run(make_plot_task()).data
 
     assert set(df["_metric_type"].unique()) == {"absolute", "delta", "overhead"}
     for column in (
@@ -263,8 +210,8 @@ def test_prepared_frame_has_all_metric_types(make_plot_task, captured_grid):
         assert column in df.columns
 
 
-def test_constant_metrics_are_regular_rows(make_plot_task, captured_grid):
-    df = run_and_capture(make_plot_task(), captured_grid)
+def test_constant_metrics_are_regular_rows(make_plot_task, plot_capture):
+    df = plot_capture.run(make_plot_task()).data
 
     size = metric_row(df, "size", "absolute", vmstat_section="uma", target="comparison")
     limit = metric_row(
@@ -281,13 +228,13 @@ def test_constant_metrics_are_regular_rows(make_plot_task, captured_grid):
 # ---------------------------------------------------------------------------
 
 
-def test_data_filter_is_not_applied_by_task(make_plot_task, captured_grid):
+def test_data_filter_is_not_applied_by_task(make_plot_task, plot_capture):
     # `data_filter` is applied by `PlotGrid` at render time, so the task hands
     # over the unfiltered frame.
     config = config_for(
         data_filter=filter_config(drop=[{"<vmstat_section>": "malloc"}])
     )
-    df = run_and_capture(make_plot_task(config), captured_grid)
+    df = plot_capture.run(make_plot_task(config)).data
 
     assert set(df["vmstat_section"].unique()) == {"uma", "malloc"}
 
@@ -297,17 +244,15 @@ def test_data_filter_is_not_applied_by_task(make_plot_task, captured_grid):
 # ---------------------------------------------------------------------------
 
 
-def test_drop_relative_baseline(make_plot_task, captured_grid):
-    df = run_and_capture(make_plot_task(), captured_grid)
+def test_drop_relative_baseline(make_plot_task, plot_capture):
+    df = plot_capture.run(make_plot_task()).data
 
     baseline = df.filter(pl.col("_is_baseline"))
     assert set(baseline["_metric_type"].unique()) == {"absolute"}
 
 
-def test_keep_relative_baseline(make_plot_task, captured_grid):
-    df = run_and_capture(
-        make_plot_task(config_for(drop_relative_baseline=False)), captured_grid
-    )
+def test_keep_relative_baseline(make_plot_task, plot_capture):
+    df = plot_capture.run(make_plot_task(config_for(drop_relative_baseline=False))).data
 
     baseline_types = set(df.filter(pl.col("_is_baseline"))["_metric_type"].unique())
     assert baseline_types == {"absolute", "delta", "overhead"}
@@ -318,8 +263,8 @@ def test_keep_relative_baseline(make_plot_task, captured_grid):
 # ---------------------------------------------------------------------------
 
 
-def test_overhead_statistics_match_compute_overhead(make_plot_task, captured_grid):
-    df = run_and_capture(make_plot_task(), captured_grid)
+def test_overhead_statistics_match_compute_overhead(make_plot_task, plot_capture):
+    df = plot_capture.run(make_plot_task()).data
 
     # Baseline "used" delta median is 4, comparison is 8.
     absolute = metric_row(
@@ -340,19 +285,19 @@ def test_overhead_statistics_match_compute_overhead(make_plot_task, captured_gri
 # ---------------------------------------------------------------------------
 
 
-def test_one_side_null_rows_are_dropped(make_plot_task, captured_grid):
+def test_one_side_null_rows_are_dropped(make_plot_task, plot_capture):
     task = make_plot_task()
     before, after = delta_snapshots(ITERATIONS, COMPARISON_VALUES)
     # A zone that only exists before the comparison iteration has a null delta.
     before.append((0, "uma", "gone", "used", 5.0))
     inject(task.session, "comparison", before, after)
 
-    df = run_and_capture(task, captured_grid)
+    df = plot_capture.run(task).data
 
     assert "gone" not in df["vmstat_name"].unique().to_list()
 
 
-def test_baseline_coverage_violation_raises(make_plot_task, captured_grid):
+def test_baseline_coverage_violation_raises(make_plot_task, plot_capture):
     before, after = delta_snapshots(ITERATIONS, COMPARISON_VALUES)
     before.extend((it, "uma", "newZone", "used", 1.0) for it in range(ITERATIONS))
     after.extend((it, "uma", "newZone", "used", 2.0) for it in range(ITERATIONS))
@@ -364,44 +309,45 @@ def test_baseline_coverage_violation_raises(make_plot_task, captured_grid):
     inject(task.session, "comparison", before, after)
 
     with pytest.raises(RuntimeError, match="Baseline coverage violation"):
-        task.run()
-    assert captured_grid == []
+        plot_capture.run(task)
+    assert not plot_capture.grids
 
 
-def test_empty_data_skips_plot(make_plot_task, captured_grid):
+def test_empty_data_skips_plot(make_plot_task, plot_capture):
     # Snapshot frames with no rows leave the concatenated frame empty, so the
     # task must not reach PlotGrid.
     task = make_plot_task()
     inject(task.session, "default", [], [])
     inject(task.session, "comparison", [], [])
 
+    plot_capture.install(task)
     task.run()
 
     assert task.stats is None
-    assert captured_grid == []
+    assert not plot_capture.grids
 
 
-def test_grid_size_cap(make_plot_task, captured_grid):
+def test_grid_size_cap(make_plot_task, plot_capture):
     # No row tiling is configured, so the cap bounds the distinct entries.
     task = make_plot_task(config_for(max_tile_rows=1))
 
     with pytest.raises(RuntimeError, match="Too many plot tiles"):
-        task.run()
-    assert captured_grid == []
+        plot_capture.run(task)
+    assert not plot_capture.grids
 
 
-def test_grid_size_cap_counts_tile_rows(make_plot_task, captured_grid):
+def test_grid_size_cap_counts_tile_rows(make_plot_task, plot_capture):
     # Two zone / malloc names exceed the cap of one tile row.
     task = make_plot_task(config_for(tile_row="<vmstat_name>", max_tile_rows=1))
 
     with pytest.raises(RuntimeError, match="Too many plot tiles"):
-        task.run()
-    assert captured_grid == []
+        plot_capture.run(task)
+    assert not plot_capture.grids
 
 
 def test_missing_generator_surfaces_missing_dependency(task_factory):
-    session = task_factory.build()
-    task = build_plot_task(session, config_for())
+    task_factory.build()
+    task = build_plot_task(task_factory, config_for())
 
     with pytest.raises(MissingDependency):
         helper_run_task(task)
