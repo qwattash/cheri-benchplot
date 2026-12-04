@@ -73,9 +73,7 @@ class VMStatDeltaTask(DatasetTask):
             "dataset_id",
             *self.benchmark.parameters.keys(),
             "iteration",
-            "vmstat_section",
-            "vmstat_name",
-            "vmstat_metric",
+            *IngestVMStat.VMSTAT_KEY_COLUMNS,
         ]
 
     def run(self):

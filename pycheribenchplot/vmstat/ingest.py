@@ -84,11 +84,14 @@ class IngestVMStat(DataFrameLoadTask):
     task_namespace = "vmstat"
     task_name = "ingest"
 
+    #: Columns identifying a vmstat entry within one snapshot, i.e. the key of
+    #: the long-form data. This is the single definition of the entry key, shared
+    #: by the loader duplicate aggregation, the delta join and the plot task.
+    VMSTAT_KEY_COLUMNS = ["vmstat_section", "vmstat_name", "vmstat_metric"]
+
     #: Schema of the loaded data, before the inherited index columns are added.
     VMSTAT_SCHEMA = {
-        "vmstat_section": pl.String,
-        "vmstat_name": pl.String,
-        "vmstat_metric": pl.String,
+        **{column: pl.String for column in VMSTAT_KEY_COLUMNS},
         "value": pl.Float64,
     }
 
@@ -255,7 +258,7 @@ class IngestVMStat(DataFrameLoadTask):
         :param df: Parsed rows, in snapshot order.
         :return: A dataframe with unique (section, name, metric) keys.
         """
-        key = ["vmstat_section", "vmstat_name", "vmstat_metric"]
+        key = self.VMSTAT_KEY_COLUMNS
         duplicated = df.group_by(key).len().filter(pl.col("len") > 1)
         if duplicated.is_empty():
             return df
