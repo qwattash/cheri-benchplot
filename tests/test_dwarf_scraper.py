@@ -12,7 +12,7 @@ from pycheribenchplot.subobject.scan_dwarf import (
     PathMatchSpec,
 )
 
-from .util.session import helper_run_task, helper_hook_output_location, task_factory
+from .util.session import helper_run_task, helper_hook_output_location
 
 # from pycheribenchplot.subobject.layouts_view import *
 # from pycheribenchplot.subobject.stats_view import *

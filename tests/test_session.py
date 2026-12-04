@@ -1,4 +1,3 @@
-import json
 import shutil
 import tarfile
 from pathlib import Path
@@ -6,15 +5,13 @@ from pathlib import Path
 import pytest
 
 from pycheribenchplot.core.config import (
-    AssetConfig,
-    AssetImportAction,
     BenchplotUserConfig,
     DeployManifest,
     SessionRunConfig,
 )
 from pycheribenchplot.core.session import Session
 from .util.deploy import make_deploy_session
-from .util.session import TaskFactory, benchplot_user_config
+from .util.session import TaskFactory
 
 
 @pytest.fixture

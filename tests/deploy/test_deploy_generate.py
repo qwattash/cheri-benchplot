@@ -4,15 +4,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 from pycheribenchplot.core.config import (
     BenchplotUserConfig,
     PipelineConfig,
-    SessionRunConfig,
 )
 from pycheribenchplot.core.session import Session
-from .util.session import benchplot_user_config
 
 
 def _assert_executable_posix_sh(script_path: Path) -> str:

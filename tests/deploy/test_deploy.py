@@ -4,7 +4,6 @@ integration. External tools (git, cheribuild, downloads) are mocked.
 """
 
 import hashlib
-import io
 import json
 from pathlib import Path
 
@@ -14,20 +13,15 @@ from marshmallow import ValidationError
 from pycheribenchplot.core.config import (
     AssembledDistTargetConfig,
     BenchplotUserConfig,
-    DeployManifest,
     PipelineConfig,
     SessionRunConfig,
 )
 from pycheribenchplot.core.deploy import (
-    DeployBuilder,
-    DeployDistAssembler,
-    DeploySourceManager,
     SessionDeployment,
 )
 from pycheribenchplot.core.error import ConfigurationError, GitCommandError
 from pycheribenchplot.core.session import Session
-from .util.deploy import FakeGit, make_deploy_session
-from .util.session import benchplot_user_config
+from ..util.deploy import FakeGit, make_deploy_session
 
 SHA1 = "a" * 40
 SHA2 = "b" * 40

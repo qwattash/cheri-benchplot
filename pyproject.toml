@@ -66,6 +66,3 @@ extend-exclude = [
     "pycheribenchplot/netstat",
     "pycheribenchplot/spec",
 ]
-
-[tool.ruff.lint.extend-per-file-ignores]
-"tests/**/test_*.py" = ["F401", "F811"]

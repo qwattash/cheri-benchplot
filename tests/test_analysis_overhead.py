@@ -5,7 +5,7 @@ import pytest
 from pycheribenchplot.core.analysis import BootstrapAnalysisTask
 from pycheribenchplot.core.config import AnalysisConfig
 
-from .util.session import TaskFactory, task_factory  # noqa: F401 (task_factory used indirectly)
+from .util.session import TaskFactory
 
 
 # Tests for compute_overhead() — the median/bootstrap path (_do_median_bootstrap).

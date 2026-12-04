@@ -8,7 +8,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 
 from pycheribenchplot.core.config import (
     BenchplotUserConfig,
@@ -17,14 +16,13 @@ from pycheribenchplot.core.config import (
 )
 from pycheribenchplot.core.deploy import SessionDeployment
 from pycheribenchplot.core.session import Session
-from .util.deploy import (
+from ..util.deploy import (
     create_mock_bsd_rootfs,
     extract_tar,
     init_git_repo,
     make_deploy_session,
     make_tar_gz,
 )
-from .util.session import benchplot_user_config
 
 
 def _git_output(repo: Path, *args: str) -> str:

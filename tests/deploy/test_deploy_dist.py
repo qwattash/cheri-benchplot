@@ -3,7 +3,6 @@ Tests for dist staging and the bsd-rootfs-archive strategy, using real bsdtar
 against mock rootfs trees.
 """
 
-import json
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,7 @@ from pycheribenchplot.core.deploy import (
     _write_extra_files_mtree,
 )
 from pycheribenchplot.core.error import ConfigurationError
-from .util.deploy import (
+from ..util.deploy import (
     assert_mode,
     assert_tar_all_root_wheel,
     create_mock_bsd_rootfs,
@@ -26,7 +25,6 @@ from .util.deploy import (
     make_deploy_session,
     make_tar_gz,
 )
-from .util.session import benchplot_user_config
 
 
 def test_bsd_rootfs_rc_local(

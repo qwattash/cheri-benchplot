@@ -28,10 +28,9 @@ from pycheribenchplot.vmstat.delta import VMStatDeltaTask
 from pycheribenchplot.vmstat.plots import VMStatPlotConfig, VMStatSlicePlot
 from pycheribenchplot.vmstat.vmstat_exec import VMStatConfig, VMStatExec
 
-from .util.session import (
+from ..util.session import (
     helper_hook_output_location,
     helper_run_task,
-    task_factory,
 )
 
 ITERATIONS = 3

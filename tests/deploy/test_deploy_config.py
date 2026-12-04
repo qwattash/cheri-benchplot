@@ -17,7 +17,6 @@ from pycheribenchplot.core.config import (
     DeployConfig,
     DeployConfigCommon,
     DeployManifest,
-    DeploySystemConfig,
     DistHandler,
     DistStrategyConfig,
     DistTargetConfig,
@@ -29,7 +28,6 @@ from pycheribenchplot.core.config import (
 )
 from pycheribenchplot.core.error import ConfigurationError
 from pycheribenchplot.core.session import Session
-from .util.session import benchplot_user_config
 
 
 @pytest.fixture

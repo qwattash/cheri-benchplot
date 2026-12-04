@@ -2,7 +2,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 import shutil
 
-import polars as pl
 import pytest
 
 from pycheribenchplot.core.config import (

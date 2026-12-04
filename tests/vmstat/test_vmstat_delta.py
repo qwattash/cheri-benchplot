@@ -10,7 +10,6 @@ import pytest
 from pycheribenchplot.core.task import MissingDependency
 from pycheribenchplot.vmstat.delta import VMStatDeltaTask
 from pycheribenchplot.vmstat.vmstat_exec import VMStatConfig, VMStatExec
-from .util.session import task_factory  # noqa: F401 (fixture, used by name)
 
 
 def frame_for(benchmark, iteration, rows) -> pl.DataFrame:

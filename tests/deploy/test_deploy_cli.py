@@ -15,8 +15,7 @@ import pytest
 from pycheribenchplot.benchplot_cli import SessionSubCommand
 from pycheribenchplot.core.config import BenchplotUserConfig
 from pycheribenchplot.core.error import ConfigurationError
-from .util.cli import make_subcommand, parse_args
-from .util.session import benchplot_user_config
+from ..util.cli import make_subcommand, parse_args
 
 
 @pytest.fixture

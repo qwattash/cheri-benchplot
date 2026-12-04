@@ -25,7 +25,6 @@ from pycheribenchplot.core.error import ConfigurationError
 from pycheribenchplot.core.session import Session
 from .util.cli import make_subcommand, parse_args
 from .util.deploy import make_deploy_session
-from .util.session import benchplot_user_config  # noqa: F401 (fixture)
 
 SHA1 = "a" * 40
 ZERO_DIGEST = "sha256:" + "0" * 64

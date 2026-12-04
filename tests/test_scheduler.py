@@ -6,7 +6,6 @@ import pytest
 from pycheribenchplot.core.task import Task, dependency
 
 # ruff: ignore
-from .util.session import task_factory
 
 
 @pytest.fixture

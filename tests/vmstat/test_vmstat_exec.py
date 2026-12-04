@@ -14,7 +14,6 @@ from pycheribenchplot.generic.task import GenericExecTask, GenericTaskConfig
 from pycheribenchplot.redis.exec import RedisExecTask
 from pycheribenchplot.vmstat.ingest import IngestVMStat
 from pycheribenchplot.vmstat.vmstat_exec import VMStatConfig, VMStatExec
-from .util.session import task_factory  # noqa: F401 (fixture, used by name)
 
 
 def render_runner_script(benchmark) -> tuple[str, dict]:

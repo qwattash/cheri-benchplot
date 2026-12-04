@@ -12,7 +12,6 @@ import pytest
 
 from pycheribenchplot.core.artefact import BenchmarkIterationTarget
 from pycheribenchplot.vmstat.ingest import IngestVMStat, _normalise_metric
-from .util.session import task_factory  # noqa: F401 (fixture, used by name)
 
 
 @pytest.fixture
@@ -20,7 +19,7 @@ def snapshot_path() -> Path:
     """
     Path of the real libxo JSON snapshot recorded by the vmstat exec task.
     """
-    return Path(__file__).parent / "assets" / "vmstat" / "vmstat.json"
+    return Path(__file__).parent.parent / "assets" / "vmstat" / "vmstat.json"
 
 
 @pytest.fixture
