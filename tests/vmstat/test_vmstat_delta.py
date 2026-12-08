@@ -9,51 +9,22 @@ import pytest
 
 from pycheribenchplot.core.task import MissingDependency
 from pycheribenchplot.vmstat.delta import VMStatDeltaTask
+from pycheribenchplot.vmstat.ingest import IngestVMStat
 from pycheribenchplot.vmstat.vmstat_exec import VMStatConfig, VMStatExec
 
+from ..util.frame import LoaderFrameFactory, one_row
 
-def frame_for(benchmark, iteration, rows) -> pl.DataFrame:
-    """
-    Build a long-form vmstat frame with the loader schema and index columns.
-
-    :param benchmark: Benchmark supplying the dataset id and parameterization.
-    :param iteration: Iteration index for every row.
-    :param rows: Iterable of (vmstat_section, vmstat_name, vmstat_metric, value).
-    """
-    rows = list(rows)
-    index = {
-        "dataset_id": benchmark.uuid,
-        "iteration": iteration,
-        **benchmark.parameters,
-    }
-    data = {name: [value] * len(rows) for name, value in index.items()}
-    data["vmstat_section"] = [section for section, _, _, _ in rows]
-    data["vmstat_name"] = [name for _, name, _, _ in rows]
-    data["vmstat_metric"] = [metric for _, _, metric, _ in rows]
-    data["value"] = [value for _, _, _, value in rows]
-    schema = {
-        "dataset_id": pl.String,
-        "iteration": pl.Int64,
-        **{name: pl.String for name in benchmark.parameters},
-        "vmstat_section": pl.String,
-        "vmstat_name": pl.String,
-        "vmstat_metric": pl.String,
-        "value": pl.Float64,
-    }
-    return pl.DataFrame(data, schema=schema)
+#: Schema of the loader frames, as defined by the ingest task.
+VMSTAT_SCHEMA = IngestVMStat.VMSTAT_SCHEMA
 
 
 def delta_value(df: pl.DataFrame, section: str, name: str, metric: str):
     """
     Look up the value of a single (section, entry, metric) delta row.
     """
-    rows = df.filter(
-        (pl.col("vmstat_section") == section)
-        & (pl.col("vmstat_name") == name)
-        & (pl.col("vmstat_metric") == metric)
-    )
-    assert rows.height == 1, f"{section}.{name}.{metric}: {rows.height} rows"
-    return rows["value"].item()
+    return one_row(df, vmstat_section=section, vmstat_name=name, vmstat_metric=metric)[
+        "value"
+    ]
 
 
 @pytest.fixture
@@ -62,7 +33,15 @@ def benchmark(task_factory):
     The single benchmark of a session with the vmstat generator configured.
     """
     task_factory.add_gen_task(VMStatExec, VMStatConfig())
-    return task_factory.build().all_benchmarks()[0]
+    return task_factory.build_benchmark()
+
+
+@pytest.fixture
+def frames(benchmark):
+    """
+    Frames as the benchmark's vmstat loaders would have loaded them.
+    """
+    return LoaderFrameFactory(benchmark, VMSTAT_SCHEMA)
 
 
 @pytest.fixture
@@ -79,15 +58,15 @@ def loaders(benchmark):
 
 
 @pytest.fixture
-def run_delta(benchmark, loaders):
+def run_delta(benchmark, loaders, frames):
     """
     Run a VMStatDeltaTask over the given before/after rows and return its frame.
     """
     before, after = loaders
 
     def _run(before_rows, after_rows) -> pl.DataFrame:
-        before.df.assign(frame_for(benchmark, 0, before_rows))
-        after.df.assign(frame_for(benchmark, 0, after_rows))
+        before.df.assign(frames.as_loaded(0, before_rows))
+        after.df.assign(frames.as_loaded(0, after_rows))
         task = VMStatDeltaTask(benchmark)
         task.run()
         return task.df.get()
@@ -117,7 +96,7 @@ def test_loaders_are_discovered_as_dependencies(benchmark, loaders):
 def test_missing_generator_surfaces_missing_dependency(task_factory):
     # No vmstat generator is configured, so find_exec_task() raises
     # TaskNotFound, which the @dependency descriptor converts.
-    benchmark = task_factory.build().all_benchmarks()[0]
+    benchmark = task_factory.build_benchmark()
     task = VMStatDeltaTask(benchmark)
 
     with pytest.raises(MissingDependency):
@@ -162,14 +141,12 @@ def test_one_side_entries_are_retained_with_null_delta(run_delta):
     assert delta_value(df, "uma", "shared", "used") == 2.0
 
 
-def test_duplicate_keys_fail_validation(benchmark, loaders):
+def test_duplicate_keys_fail_validation(benchmark, loaders, frames):
     before, after = loaders
-    before.df.assign(frame_for(benchmark, 0, [("uma", "zoneA", "used", 10.0)]))
+    before.df.assign(frames.as_loaded(0, [("uma", "zoneA", "used", 10.0)]))
     after.df.assign(
-        frame_for(
-            benchmark,
-            0,
-            [("uma", "zoneA", "used", 14.0), ("uma", "zoneA", "used", 15.0)],
+        frames.as_loaded(
+            0, [("uma", "zoneA", "used", 14.0), ("uma", "zoneA", "used", 15.0)]
         )
     )
     task = VMStatDeltaTask(benchmark)

@@ -16,6 +16,7 @@ from pycheribenchplot.core.config import (
     Config,
     SessionRunConfig,
 )
+from pycheribenchplot.core.benchmark import Benchmark
 from pycheribenchplot.core.session import Session
 from pycheribenchplot.core.shellgen import ScriptContext
 from pycheribenchplot.core.task import DatasetTask, ExecutionTask, SessionTask, Task
@@ -108,6 +109,16 @@ class TaskFactory:
         session = Session(user_config, sconfig, session_path=self._session_root)
         self._session = session
         return session
+
+    def build_benchmark(self) -> Benchmark:
+        """
+        Build the session and return the first benchmark context.
+
+        Tests typically exercise a single benchmark; this is the same context
+        that :meth:`build_task` uses for dataset tasks.
+        """
+        self.build()
+        return self._session.all_benchmarks()[0]
 
     def build_task(
         self,

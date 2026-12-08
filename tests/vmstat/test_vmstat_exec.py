@@ -60,7 +60,7 @@ def test_snapshot_hooks_are_rendered_per_iteration(task_factory, flags):
     """
     task_factory.add_gen_task(GenericExecTask, GenericTaskConfig(command="true"))
     task_factory.add_gen_task(VMStatExec, VMStatConfig(**flags))
-    benchmark = task_factory.build().all_benchmarks()[0]
+    benchmark = task_factory.build_benchmark()
 
     script, _ = render_runner_script(benchmark)
 
@@ -96,7 +96,7 @@ def test_no_generator_emits_no_vmstat(task_factory):
     and rendering requires no vmstat context keys.
     """
     task_factory.add_gen_task(GenericExecTask, GenericTaskConfig(command="true"))
-    benchmark = task_factory.build().all_benchmarks()[0]
+    benchmark = task_factory.build_benchmark()
 
     script, context = render_runner_script(benchmark)
 
@@ -140,7 +140,7 @@ def test_overriding_template_drops_the_hooks(task_factory):
     """
     task_factory.add_gen_task(RedisExecTask)
     task_factory.add_gen_task(VMStatExec, VMStatConfig())
-    benchmark = task_factory.build().all_benchmarks()[0]
+    benchmark = task_factory.build_benchmark()
 
     script, _ = render_runner_script(benchmark)
 
@@ -154,7 +154,7 @@ def test_output_paths_resolve_per_iteration(task_factory):
     the output id first in the file name and the task identity rewritten.
     """
     task_factory.add_gen_task(VMStatExec, VMStatConfig())
-    benchmark = task_factory.build().all_benchmarks()[0]
+    benchmark = task_factory.build_benchmark()
     exec_task = benchmark.find_exec_task(VMStatExec)
 
     assert exec_task.vmstat_before.get_base_path() == (

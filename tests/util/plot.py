@@ -21,7 +21,6 @@ import importlib
 import typing
 from unittest.mock import MagicMock
 
-import polars as pl
 import pytest
 
 
@@ -113,16 +112,3 @@ class PlotGridCapture:
 @pytest.fixture
 def plot_capture(monkeypatch) -> PlotGridCapture:
     return PlotGridCapture(monkeypatch)
-
-
-def one_row(df: pl.DataFrame, **filters: typing.Any) -> dict:
-    """
-    Look up a single row of a dataframe by column equality filters.
-
-    Asserts that exactly one row matches; returns it as a named-row mapping.
-    """
-    rows = df
-    for column, value in filters.items():
-        rows = rows.filter(pl.col(column) == value)
-    assert rows.height == 1, f"expected one row for {filters}, got {rows.height}"
-    return rows.row(0, named=True)

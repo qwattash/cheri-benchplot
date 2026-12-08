@@ -38,7 +38,7 @@ def benchmark(task_factory):
     Supplies the dataset id and parameterization keys that the inherited loader
     machinery injects into the loaded frame.
     """
-    return task_factory.build().all_benchmarks()[0]
+    return task_factory.build_benchmark()
 
 
 @pytest.fixture

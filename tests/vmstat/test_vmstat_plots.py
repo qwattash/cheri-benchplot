@@ -21,14 +21,18 @@ from pycheribenchplot.core.plot_grid.plot_grid import (
 )
 from pycheribenchplot.core.task import MissingDependency
 from pycheribenchplot.vmstat.delta import VMStatDeltaTask
+from pycheribenchplot.vmstat.ingest import IngestVMStat
 from pycheribenchplot.vmstat.plots import VMStatPlotConfig, VMStatSlicePlot
 from pycheribenchplot.vmstat.vmstat_exec import VMStatConfig, VMStatExec
 
-from ..util.plot import one_row
+from ..util.frame import LoaderFrameFactory, one_row
 from ..util.session import (
     helper_hook_output_location,
     helper_run_task,
 )
+
+#: Schema of the loader frames, as defined by the ingest task.
+VMSTAT_SCHEMA = IngestVMStat.VMSTAT_SCHEMA
 
 ITERATIONS = 3
 
@@ -48,35 +52,6 @@ COMPARISON_VALUES = {
     ("uma", "zoneA", "limit"): [0.0, 0.0, 0.0],
     ("malloc", "malloc-16", "used"): [5.0, 6.0, 7.0],
 }
-
-
-def make_frame(benchmark, rows) -> pl.DataFrame:
-    """
-    Build a long-form snapshot frame with the loader schema and index columns.
-
-    :param benchmark: Benchmark supplying the dataset id and parameterization.
-    :param rows: Iterable of (iteration, section, name, metric, value).
-    """
-    rows = list(rows)
-    data = {
-        "dataset_id": [benchmark.uuid] * len(rows),
-        "iteration": [row[0] for row in rows],
-        **{name: [value] * len(rows) for name, value in benchmark.parameters.items()},
-        "vmstat_section": [row[1] for row in rows],
-        "vmstat_name": [row[2] for row in rows],
-        "vmstat_metric": [row[3] for row in rows],
-        "value": [row[4] for row in rows],
-    }
-    schema = {
-        "dataset_id": pl.String,
-        "iteration": pl.Int64,
-        **{name: pl.String for name in benchmark.parameters},
-        "vmstat_section": pl.String,
-        "vmstat_name": pl.String,
-        "vmstat_metric": pl.String,
-        "value": pl.Float64,
-    }
-    return pl.DataFrame(data, schema=schema)
 
 
 def delta_snapshots(iterations, values):
@@ -107,9 +82,10 @@ def inject(session, target: str, before_rows, after_rows) -> VMStatDeltaTask:
     Fill the generator loaders of a benchmark and run its delta task for real.
     """
     benchmark = _benchmark(session, target)
+    frames = LoaderFrameFactory(benchmark, VMSTAT_SCHEMA)
     exec_task = benchmark.find_exec_task(VMStatExec)
-    exec_task.vmstat_before.get_loader().df.assign(make_frame(benchmark, before_rows))
-    exec_task.vmstat_after.get_loader().df.assign(make_frame(benchmark, after_rows))
+    exec_task.vmstat_before.get_loader().df.assign(frames.as_loaded_from(before_rows))
+    exec_task.vmstat_after.get_loader().df.assign(frames.as_loaded_from(after_rows))
     delta = VMStatDeltaTask(benchmark)
     delta.run()
     return delta

@@ -5,6 +5,7 @@ import pytest
 from pycheribenchplot.core.analysis import BootstrapAnalysisTask
 from pycheribenchplot.core.config import AnalysisConfig
 
+from .util.frame import one_row
 from .util.session import TaskFactory
 
 
@@ -88,14 +89,7 @@ def _make_df(baseline_values, comparison_values):
 
 def _get_row(result: pl.DataFrame, metric_type: str, target: str) -> dict:
     """Extract a single named row by _metric_type and target, asserting uniqueness."""
-    rows = result.filter(
-        (pl.col("_metric_type") == metric_type) & (pl.col("target") == target)
-    )
-    assert rows.shape[0] == 1, (
-        f"Expected exactly 1 row for (metric_type={metric_type!r}, target={target!r}), "
-        f"got {rows.shape[0]}"
-    )
-    return rows.row(0, named=True)
+    return one_row(result, _metric_type=metric_type, target=target)
 
 
 # ---------------------------------------------------------------------------
