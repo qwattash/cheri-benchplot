@@ -1701,9 +1701,9 @@ class DistTargetConfig(Config):
 
 
 @dc.dataclass
-class AssembledDistTargetConfig(DistTargetConfig):
+class DistTargetRecord(DistTargetConfig):
     """
-    Assembled distribution artefact recording the resolved output path and input fingerprint.
+    Record the dist target configuration and associated artefacts fingerprint.
     """
 
     output_path: ConfigPath | None = config_field(
@@ -1714,6 +1714,16 @@ class AssembledDistTargetConfig(DistTargetConfig):
         None,
         desc="Deterministic SHA-256 fingerprint of the dist inputs; populated upon assembly.",
     )
+
+    @validates("enable_autorun")
+    def validate_autorun_is_resolved(self, value: bool | None, **kwargs) -> None:
+        """
+        For dist records, the autorun field must be fully resolved.
+        """
+        if value is None:
+            raise ValidationError(
+                "Invalid default for enable_autorun, must be true/false."
+            )
 
 
 @dc.dataclass
@@ -1808,6 +1818,15 @@ class DeployConfig(DeployConfigCommon):
         desc="Deployable system artefacts keyed by `run_on` identifier.",
     )
 
+    def __post_init__(self):
+        """
+        Set default enable_autorun for dist targets depending on the autorun mode.
+        """
+        manual_mode = self.autorun.mode == AutorunMode.MANUAL
+        for tgt_config in self.dist.values():
+            if tgt_config.enable_autorun is None:
+                tgt_config.enable_autorun = not manual_mode
+
 
 @dc.dataclass
 class DeployManifest(DeployConfigCommon):
@@ -1815,9 +1834,9 @@ class DeployManifest(DeployConfigCommon):
     Deployment resolution state persisted in session-run.json for reproducible reruns.
     """
 
-    dist: dict[str, AssembledDistTargetConfig] = config_field(
+    dist: dict[str, DistTargetRecord] = config_field(
         dict,
-        desc="Deployable system artefacts and resolution state keyed by `run_on` identifier.",
+        desc="Record of a deployed target, keyed ky `run_on` id.",
     )
 
     @classmethod
@@ -2174,8 +2193,10 @@ class CommonSessionConfig(Config):
     #: Path to the session directory tree in the benchmark host
     remote_session_path: ConfigPath = Path("/opt/benchmark-output")
 
-    def __post_init__(self):
-        super().__post_init__()
+    @validates("remote_session_path")
+    def absolute_session_dist_path(self, path: Path | ConfigTemplateSpec, **kwargs):
+        if not isinstance(path, ConfigTemplateSpec) and not path.is_absolute():
+            raise ValidationError(f"Path must be absolute {path}")
 
     @classmethod
     def from_common_conf(cls, other: "CommonSessionConfig"):

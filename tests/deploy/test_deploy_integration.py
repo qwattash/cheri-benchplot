@@ -23,6 +23,7 @@ from ..util.deploy import (
     make_deploy_session,
     make_tar_gz,
 )
+from ..util.session import create_mock_session_scripts
 
 
 def _git_output(repo: Path, *args: str) -> str:
@@ -116,6 +117,7 @@ def test_deploy_end_to_end_local(
                         "target": str(rootfs_dir),
                     },
                     "bundle_session": True,
+                    "enable_autorun": True,
                     "command_hooks": {
                         "pre_dist": [
                             "mkdir -p $DEPLOY_EXTRA_FILES/usr/payload",
@@ -127,6 +129,7 @@ def test_deploy_end_to_end_local(
             },
         },
     )
+    create_mock_session_scripts(session, ["sys0"])
 
     manifest = SessionDeployment(session).deploy()
     assert manifest is not None

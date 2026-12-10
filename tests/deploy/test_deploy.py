@@ -11,8 +11,8 @@ import pytest
 from marshmallow import ValidationError
 
 from pycheribenchplot.core.config import (
-    AssembledDistTargetConfig,
     BenchplotUserConfig,
+    DistTargetRecord,
     PipelineConfig,
     SessionRunConfig,
 )
@@ -22,6 +22,7 @@ from pycheribenchplot.core.deploy import (
 from pycheribenchplot.core.error import ConfigurationError, GitCommandError
 from pycheribenchplot.core.session import Session
 from ..util.deploy import FakeGit, make_deploy_session
+from ..util.session import create_mock_session_scripts
 
 SHA1 = "a" * 40
 SHA2 = "b" * 40
@@ -133,7 +134,7 @@ def test_deploy_dispatch_calls_phase_objects(
     )
     srcman_cls = mocker.patch("pycheribenchplot.core.deploy.DeploySourceManager")
     builder_cls = mocker.patch("pycheribenchplot.core.deploy.DeployBuilder")
-    assembler_cls = mocker.patch("pycheribenchplot.core.deploy.DeployDistAssembler")
+    dist_cls = mocker.patch("pycheribenchplot.core.deploy.DeployDistAssembler")
     write_config = mocker.patch.object(Session, "write_config")
 
     deployer = SessionDeployment(session)
@@ -143,16 +144,16 @@ def test_deploy_dispatch_calls_phase_objects(
     assert result is manifest
     srcman_cls.return_value.fetch_all.assert_called_once_with()
     builder_cls.return_value.build.assert_not_called()
-    assembler_cls.return_value.assemble.assert_called_once_with(["dist-b"])
+    dist_cls.return_value.build_dist.assert_called_once_with(["dist-b"])
     assert write_config.call_count == 2
 
     srcman_cls.return_value.fetch_all.reset_mock()
-    assembler_cls.return_value.assemble.reset_mock()
+    dist_cls.return_value.build_dist.reset_mock()
     write_config.reset_mock()
     deployer.deploy(skip_fetch=True, skip_dist=True)
     srcman_cls.return_value.fetch_all.assert_not_called()
     builder_cls.return_value.build.assert_called_once_with()
-    assembler_cls.return_value.assemble.assert_not_called()
+    dist_cls.return_value.build_dist.assert_not_called()
     write_config.assert_called_once_with()
 
 
@@ -1273,6 +1274,51 @@ def test_cheribuild_cli_only_config_keys_rejected(forbidden_key: str, config_sha
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "name, bundle_session, enable_autorun",
+    [
+        ("s-missing-scripts-unused", False, False),
+        ("s-missing-scripts-bundle", True, False),
+        ("s-missing-scripts-autorun", False, True),
+    ],
+)
+def test_dist_requires_generated_scripts(
+    tmp_path: Path,
+    benchplot_user_config: BenchplotUserConfig,
+    name: str,
+    bundle_session: bool,
+    enable_autorun: bool,
+):
+    """
+    Deploy enforces the global invariant that session scripts must be
+    generated (`benchplot-cli session generate`) before any dist assembly,
+    regardless of whether the selected dist targets consume them.
+    """
+    session = make_deploy_session(
+        benchplot_user_config,
+        tmp_path,
+        name,
+        deploy={
+            "dist": {
+                "img": {
+                    "strategy": {
+                        "handler": "cheribuild",
+                        "target": "disk-image-aarch64",
+                    },
+                    "bundle_session": bundle_session,
+                    "enable_autorun": enable_autorun,
+                }
+            },
+        },
+    )
+    with pytest.raises(RuntimeError, match="Missing session scripts"):
+        SessionDeployment(session).deploy()
+
+    # Nothing was assembled and no dist record was written
+    assert session.config.deploy.dist["img"].output_path is None
+    assert not (session.get_deploy_root_path() / "dist" / "img.img").exists()
+
+
 def _make_image_cb_mock(mocker):
     """
     Mock run_cheribuild that materializes the image file for /path arguments.
@@ -1315,6 +1361,7 @@ def _make_image_session(benchplot_user_config, tmp_path):
                         "target": "disk-image-aarch64",
                     },
                     "bundle_session": True,
+                    "enable_autorun": True,
                 }
             },
         },
@@ -1330,6 +1377,7 @@ def test_dist_cheribuild_invocation_and_extra_files(
     """
     session = _make_image_session(benchplot_user_config, tmp_path)
     cb_mock = _make_image_cb_mock(mocker)
+    create_mock_session_scripts(session, ["sys0"])
 
     manifest = SessionDeployment(session).deploy()
 
@@ -1356,7 +1404,7 @@ def test_dist_cheribuild_invocation_and_extra_files(
     assert (guest / "run" / "run-target-sys0.sh").is_file()
 
     record = manifest.dist["img"]
-    assert isinstance(record, AssembledDistTargetConfig)
+    assert isinstance(record, DistTargetRecord)
     assert record.output_path == Path("dist/img.img")
     assert record.config_hash is not None
 
@@ -1370,6 +1418,8 @@ def test_dist_skipped_when_hash_unchanged(
     """
     session = _make_image_session(benchplot_user_config, tmp_path)
     cb_mock = _make_image_cb_mock(mocker)
+    create_mock_session_scripts(session, ["sys0"])
+    # First deployment creates fingerprint in manifest records
     manifest = SessionDeployment(session).deploy()
     initial_hash = manifest.dist["img"].config_hash
 
@@ -1390,6 +1440,8 @@ def test_dist_reassembled_when_config_changes(
     """
     session = _make_image_session(benchplot_user_config, tmp_path)
     cb_mock = _make_image_cb_mock(mocker)
+    create_mock_session_scripts(session, ["sys0"])
+    # First deployment creates fingerprint in manifest records
     manifest = SessionDeployment(session).deploy()
     initial_hash = manifest.dist["img"].config_hash
 

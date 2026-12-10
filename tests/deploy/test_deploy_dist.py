@@ -8,15 +8,14 @@ from pathlib import Path
 import pytest
 
 from pycheribenchplot.core.config import (
-    AssembledDistTargetConfig,
     BenchplotUserConfig,
+    DistTargetRecord,
     DistHandler,
 )
 from pycheribenchplot.core.deploy import (
     SessionDeployment,
     _write_extra_files_mtree,
 )
-from pycheribenchplot.core.error import ConfigurationError
 from ..util.deploy import (
     assert_mode,
     assert_tar_all_root_wheel,
@@ -25,6 +24,7 @@ from ..util.deploy import (
     make_deploy_session,
     make_tar_gz,
 )
+from ..util.session import create_mock_session_scripts
 
 
 def test_bsd_rootfs_rc_local(
@@ -42,8 +42,6 @@ def test_bsd_rootfs_rc_local(
     asset_src.mkdir()
     (asset_src / "config.ini").write_text("threads=4\n")
 
-    # Note: session scripts are intentionally not pre-generated so that
-    # auto-generation before bundling is exercised.
     session = make_deploy_session(
         benchplot_user_config,
         tmp_path,
@@ -73,17 +71,19 @@ def test_bsd_rootfs_rc_local(
                         "target": str(rootfs_dir),
                     },
                     "bundle_session": True,
+                    "enable_autorun": True,
                 }
             },
         },
     )
+    create_mock_session_scripts(session, ["freebsd-nocheri"])
 
     manifest = SessionDeployment(session).deploy()
 
     archive_out = session.get_deploy_root_path() / "dist" / "morello-archive.tar.zst"
     assert archive_out.is_file()
     record = manifest.dist["morello-archive"]
-    assert isinstance(record, AssembledDistTargetConfig)
+    assert isinstance(record, DistTargetRecord)
     assert record.strategy.handler == DistHandler.BSD_ROOTFS_ARCHIVE
     assert record.output_path == Path("dist/morello-archive.tar.zst")
     assert record.config_hash is not None
@@ -109,7 +109,6 @@ def test_bsd_rootfs_rc_local(
 
     rc_local = extracted / "etc" / "rc.local"
     assert_mode(rc_local, 0o755)
-    assert "load_rc_config benchplot" in rc_local.read_text()
 
     # Bundled session files with executable permissions
     guest = extracted / "opt" / "benchmark-output"
@@ -149,10 +148,12 @@ def test_bsd_rootfs_rc_d(tmp_path: Path, benchplot_user_config: BenchplotUserCon
                         "target": str(rootfs_dir),
                         "output_name": "custom-rcd.tar.zst",
                     },
-                }
+                    "enable_autorun": True,
+                },
             },
         },
     )
+    create_mock_session_scripts(session, ["freebsd-nocheri"])
 
     SessionDeployment(session).deploy()
 
@@ -231,6 +232,7 @@ def test_bsd_rootfs_pre_post_dist_hooks(
             },
         },
     )
+    create_mock_session_scripts(session, ["freebsd-nocheri"])
 
     SessionDeployment(session).deploy()
 
@@ -271,37 +273,9 @@ def test_bsd_rootfs_missing_metalog_kernel_rejected(
             }
         },
     )
+    create_mock_session_scripts(session, [])
+
     with pytest.raises(RuntimeError, match="METALOG.world / METALOG.kernel"):
-        SessionDeployment(session).deploy()
-
-
-def test_dist_autorun_manual_conflict_rejected(
-    tmp_path: Path, benchplot_user_config: BenchplotUserConfig
-):
-    """
-    enable_autorun=True conflicts with deploy.autorun.mode = 'manual'.
-    """
-    rootfs_dir = tmp_path / "mock-freebsd-rootfs"
-    create_mock_bsd_rootfs(rootfs_dir)
-
-    session = make_deploy_session(
-        benchplot_user_config,
-        tmp_path,
-        "s-manual-conflict",
-        deploy={
-            "autorun": {"mode": "manual"},
-            "dist": {
-                "conflict-dist": {
-                    "strategy": {
-                        "handler": "bsd-rootfs-archive",
-                        "target": str(rootfs_dir),
-                    },
-                    "enable_autorun": True,
-                }
-            },
-        },
-    )
-    with pytest.raises(ConfigurationError, match="deploy.autorun.mode is 'manual'"):
         SessionDeployment(session).deploy()
 
 
@@ -368,6 +342,8 @@ def test_bsd_rootfs_resolves_install_directory(
             }
         },
     )
+    create_mock_session_scripts(session, [])
+
     query_mock = mocker.patch.object(
         SessionDeployment, "query_cheribuild_option", return_value=str(rootfs_dir)
     )

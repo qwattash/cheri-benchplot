@@ -15,12 +15,12 @@ from typing_extensions import Self
 from .benchmark import Benchmark, ExecTaskConfig
 from .config import (
     AnalysisConfig,
-    AssembledDistTargetConfig,
     AssetConfig,
     AssetImportAction,
     BenchmarkRunConfig,
     BenchplotUserConfig,
     ConfigContext,
+    DistTargetRecord,
     PipelineConfig,
     SessionRunConfig,
 )
@@ -510,10 +510,7 @@ class Session:
                 self.logger.error("Unknown deployment dist target '%s'", dist_id)
                 raise RuntimeError(f"Unknown deployment dist target '{dist_id}'")
             artefact = None
-            if (
-                isinstance(entry, AssembledDistTargetConfig)
-                and entry.output_path is not None
-            ):
+            if isinstance(entry, DistTargetRecord) and entry.output_path is not None:
                 artefact = self.get_deploy_root_path() / entry.output_path
             if artefact is None or not artefact.is_file():
                 self.logger.error(

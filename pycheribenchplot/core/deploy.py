@@ -1,6 +1,5 @@
 import hashlib
 import json
-import logging
 import os
 import re
 import shutil
@@ -8,16 +7,16 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
 from .config import (
-    AssembledDistTargetConfig,
     AutorunMode,
     DeployManifest,
     DistHandler,
     DistStrategyConfig,
     DistTargetConfig,
+    DistTargetRecord,
     FetchTargetConfig,
 )
 from .error import ConfigurationError, GitCommandError
@@ -183,69 +182,6 @@ def _resolve_metalog_args(rootfs_dir: Path) -> list[str]:
     raise RuntimeError(
         f"No METALOG.world/METALOG.kernel or METALOG found in {abs_rootfs}"
     )
-
-
-def _stage_session_bundle(
-    session: Session, extra_files_dir: Path, guest_rel: PurePosixPath
-) -> None:
-    guest_session_dir = extra_files_dir / guest_rel.as_posix()
-    guest_session_dir.mkdir(parents=True, exist_ok=True)
-
-    session_run_src = session.session_root_path / session.session_manifest
-    session_run_dst = guest_session_dir / session.session_manifest
-    if session_run_src.is_file():
-        shutil.copy2(session_run_src, session_run_dst)
-    else:
-        session_run_dst.write_text(session.config.emit_json() + "\n")
-
-    for src, subdir in (
-        (session.get_data_root_path(), "run"),
-        (session.get_asset_root_path(), "assets"),
-    ):
-        if src.is_dir() and any(src.iterdir()):
-            shutil.copytree(
-                src, guest_session_dir / subdir, symlinks=True, dirs_exist_ok=True
-            )
-
-
-def _stage_autorun_files(
-    session: Session,
-    extra_files_dir: Path,
-    guest_rel: PurePosixPath,
-    logger: logging.Logger,
-) -> None:
-    data_root = session.get_data_root_path()
-    if not (data_root / "auto-run.sh").is_file():
-        logger.info(
-            "No auto-run.sh generated for session %s; skipping autorun rc overlay",
-            session.name,
-        )
-        return
-
-    assert session.config.deploy is not None
-    autorun_cfg = session.config.deploy.autorun
-    guest_run_dir = PurePosixPath("/") / guest_rel / "run"
-    reboot_val = "YES" if autorun_cfg.reboot else "NO"
-    rc_conf_file = extra_files_dir / "etc" / "rc.conf.d" / "benchplot"
-    rc_conf_file.parent.mkdir(parents=True, exist_ok=True)
-    rc_conf_file.write_text(
-        'benchplot_enable="YES"\n'
-        f'benchplot_session="{guest_run_dir}"\n'
-        f'benchplot_user="{autorun_cfg.user}"\n'
-        f'benchplot_reboot="{reboot_val}"\n'
-        f'benchplot_settle_delay="{autorun_cfg.settle_delay}"\n'
-    )
-    rc_conf_file.chmod(0o644)
-
-    rc_map = {
-        AutorunMode.RC_LOCAL: ("etc/rc.local", "rc.local"),
-        AutorunMode.RC_D: ("usr/local/etc/rc.d/benchplot", "rc-autorun.sh"),
-    }
-    if rc_pair := rc_map.get(autorun_cfg.mode):
-        rc_dst = extra_files_dir / rc_pair[0]
-        rc_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(data_root / rc_pair[1], rc_dst)
-        rc_dst.chmod(0o755)
 
 
 class DeploySourceManager:
@@ -773,89 +709,90 @@ class DeployDistAssembler:
         """The deployment manifest of the session being deployed."""
         return self.deployment.manifest
 
-    def assemble(self, dist_targets: list[str] | None = None) -> None:
+    def build_dist(self, dist_targets: list[str] | None = None) -> None:
         if dist_targets is not None:
             selected_ids = dist_targets
         else:
             selected_ids = list(self.manifest.dist.keys())
         if not selected_ids:
+            self.logger.debug("No dist targets selected, nothing to do.")
             return
 
-        autorun_flags = {}
-        needs_scripts = False
+        if not self._session_scripts_ready():
+            self.logger.error(
+                "Can not deploy session without generated scripts, "
+                "did you forget to run `benchplot-cli session generate`?"
+            )
+            raise RuntimeError("Missing session scripts")
+
         for dist_id in selected_ids:
             dist_cfg = self.manifest.dist[dist_id]
-            autorun_flags[dist_id] = self._should_enable_autorun(dist_id, dist_cfg)
-            if dist_cfg.bundle_session or autorun_flags[dist_id]:
-                needs_scripts = True
-        if needs_scripts:
-            self._ensure_session_scripts()
+            self._build_dist_target(dist_id, dist_cfg)
 
-        cb_json = self.deployment.build_cheribuild_json(self.manifest)
-        deploy_root_resolved = self.deployment.deploy_root.resolve()
-        for dist_id in selected_ids:
-            dist_cfg = self.manifest.dist[dist_id]
-            output_path = self._resolve_dist_output_path(dist_id, dist_cfg.strategy)
-            relative_path = output_path.relative_to(deploy_root_resolved)
-            dist_hash = self._compute_dist_config_hash(dist_id, dist_cfg, cb_json)
+    def _build_dist_target(self, dist_id: str, dist_cfg: DistTargetRecord) -> None:
+        deploy_root = self.deployment.deploy_root.resolve()
+        output_path = self._dist_output_path(dist_id, dist_cfg.strategy)
+        dist_path = output_path.relative_to(deploy_root)
+        dist_hash = self._dist_config_hash(dist_id, dist_cfg)
 
-            if (
-                not self.force
-                and dist_cfg.output_path == relative_path
-                and dist_cfg.config_hash == dist_hash
-                and output_path.is_file()
-            ):
-                self.logger.info(
-                    "Skipping dist '%s': '%s' is up to date (%s)",
-                    dist_id,
-                    output_path,
-                    dist_hash[:12],
-                )
-                continue
+        if (
+            not self.force
+            and dist_cfg.output_path == dist_path
+            and dist_cfg.config_hash == dist_hash
+            and output_path.is_file()
+        ):
+            self.logger.info(
+                "Skipping dist '%s': '%s' is up to date (%s)",
+                dist_id,
+                output_path,
+                dist_hash[:12],
+            )
+            return
 
-            extra_files_dir = self.deployment.extra_files_root / dist_id
-            self._prepare_extra_files_dir(
-                extra_files_dir,
-                dist_cfg.bundle_session,
-                autorun_flags[dist_id],
-            )
-            hook_env = self.deployment.hook_env(dist_id, extra_files_dir, output_path)
-            self.deployment.run_hooks(
-                "pre_dist", dist_cfg.command_hooks.get("pre_dist", []), hook_env
-            )
-            self._assemble_dist_artefact(
-                dist_id, dist_cfg, extra_files_dir, output_path
-            )
-            self.deployment.run_hooks(
-                "post_dist", dist_cfg.command_hooks.get("post_dist", []), hook_env
-            )
-            self.manifest.dist[dist_id] = AssembledDistTargetConfig(
-                strategy=dist_cfg.strategy,
-                bundle_session=dist_cfg.bundle_session,
-                enable_autorun=dist_cfg.enable_autorun,
-                command_hooks=dist_cfg.command_hooks,
-                output_path=relative_path,
-                config_hash=dist_hash,
-            )
+        extra_files_dir = self.deployment.extra_files_root / dist_id
+        # Clean and rebuild extra files
+        if extra_files_dir.exists():
+            shutil.rmtree(extra_files_dir)
+        if dist_cfg.bundle_session:
+            self._stage_session_bundle(extra_files_dir)
+        if dist_cfg.enable_autorun and self.manifest.autorun.mode != AutorunMode.MANUAL:
+            self._stage_autorun_files(extra_files_dir)
 
-    def _resolve_dist_output_path(
-        self, dist_id: str, strategy: DistStrategyConfig
-    ) -> Path:
+        # Run dist hooks and build final artefact
+        hook_env = self.deployment.hook_env(dist_id, extra_files_dir, output_path)
+        self.deployment.run_hooks(
+            "pre_dist", dist_cfg.command_hooks.get("pre_dist", []), hook_env
+        )
+        self._assemble_dist_artefact(dist_id, dist_cfg, extra_files_dir, output_path)
+        self.deployment.run_hooks(
+            "post_dist", dist_cfg.command_hooks.get("post_dist", []), hook_env
+        )
+
+        # Update the dist record in the session
+        self.manifest.dist[dist_id] = DistTargetRecord(
+            strategy=dist_cfg.strategy,
+            bundle_session=dist_cfg.bundle_session,
+            enable_autorun=dist_cfg.enable_autorun,
+            command_hooks=dist_cfg.command_hooks,
+            output_path=dist_path,
+            config_hash=dist_hash,
+        )
+
+    def _load_cheribuild_json(self) -> dict[str, Any]:
+        cb_conf = self.deployment.cheribuild_config_path
+        if not cb_conf.exists():
+            self.logger.error("Missing generated cheribuild.json, corrupted deploy?")
+            raise RuntimeError("Missing cheribuild.json")
+        with open(self.deployment.cheribuild_config_path, "r") as cfg_file:
+            cb_json = json.load(cfg_file)
+        return cb_json
+
+    def _dist_output_path(self, dist_id: str, strategy: DistStrategyConfig) -> Path:
         ext = "img" if strategy.handler == DistHandler.CHERIBUILD else "tar.zst"
         name = Path(strategy.output_name or f"{dist_id}.{ext}")
         return self.deployment.resolve_confined_path(
             self.deployment.dist_dir, name, "Dist output_name"
         )
-
-    def _should_enable_autorun(self, dist_id: str, dist_cfg: DistTargetConfig) -> bool:
-        mode = self.manifest.autorun.mode
-        if dist_cfg.enable_autorun is None:
-            return mode != AutorunMode.MANUAL
-        if dist_cfg.enable_autorun and mode == AutorunMode.MANUAL:
-            raise ConfigurationError(
-                f"Dist target '{dist_id}' enables autorun, but deploy.autorun.mode is 'manual'"
-            )
-        return dist_cfg.enable_autorun
 
     def _session_scripts_ready(self) -> bool:
         data_root = self.session.get_data_root_path()
@@ -872,23 +809,7 @@ class DeployDistAssembler:
             not need_autorun or (data_root / "auto-run.sh").is_file()
         )
 
-    def _ensure_session_scripts(self) -> None:
-        if self._session_scripts_ready():
-            return
-        self.logger.info("Generating session scripts before bundling...")
-        scheduler = self.session.make_scheduler()
-        self.session.generate(scheduler)
-        if scheduler.failed_tasks:
-            raise RuntimeError(
-                "Failed to generate session execution scripts before deployment"
-            )
-
-    def _compute_dist_config_hash(
-        self,
-        dist_id: str,
-        dist_cfg: DistTargetConfig,
-        cheribuild_json: dict[str, Any],
-    ) -> str:
+    def _dist_config_hash(self, dist_id: str, dist_cfg: DistTargetConfig) -> str:
         base_cfg = DistTargetConfig(
             strategy=dist_cfg.strategy,
             bundle_session=dist_cfg.bundle_session,
@@ -908,39 +829,72 @@ class DeployDistAssembler:
             if sys_entry.run_on == dist_id:
                 system_configs.append(sys_entry.schema().dump(sys_entry))
 
+        cb_json = self._load_cheribuild_json()
         payload = {
             "dist_cfg": base_cfg.schema().dump(base_cfg),
             "autorun": self.manifest.autorun.schema().dump(self.manifest.autorun),
             "remote_session_path": str(self.session.config.remote_session_path),
-            "cheribuild_json": cheribuild_json,
+            "cheribuild_json": cb_json,
             "fetch": fetch_fingerprints,
             "systems": system_configs,
         }
         return _canonical_sha256(payload)
 
-    def _guest_session_relpath(self) -> PurePosixPath:
-        raw = self.session.config.remote_session_path.as_posix().lstrip("/")
-        rel_path = PurePosixPath(raw)
-        if not raw or ".." in rel_path.parts:
-            raise ConfigurationError(
-                f"Invalid remote_session_path '{self.session.config.remote_session_path}'"
-            )
-        return rel_path
+    def _session_dist_path(self) -> Path:
+        """
+        Path to the bundled session relative to the dist rootfs.
+        """
+        dist_path = self.session.config.remote_session_path
+        assert dist_path.is_absolute()
+        return dist_path.relative_to("/")
 
-    def _prepare_extra_files_dir(
-        self,
-        extra_files_dir: Path,
-        bundle_session: bool,
-        enable_autorun: bool,
-    ) -> None:
-        guest_rel = self._guest_session_relpath()
-        if extra_files_dir.exists():
-            shutil.rmtree(extra_files_dir)
-        extra_files_dir.mkdir(parents=True, exist_ok=True)
-        if bundle_session:
-            _stage_session_bundle(self.session, extra_files_dir, guest_rel)
-        if enable_autorun:
-            _stage_autorun_files(self.session, extra_files_dir, guest_rel, self.logger)
+    def _stage_session_bundle(self, extra_files_dir: Path):
+        dst_base = extra_files_dir / self._session_dist_path()
+        dst_base.mkdir(parents=True, exist_ok=True)
+
+        manifest_src = self.session.session_root_path / self.session.session_manifest
+        manifest_dst = dst_base / self.session.session_manifest
+        shutil.copy2(manifest_src, manifest_dst)
+
+        bundle_dirs = (
+            self.session.get_data_root_path(),
+            self.session.get_asset_root_path(),
+        )
+        for src in bundle_dirs:
+            dst_rel = src.relative_to(self.session.session_root_path)
+            shutil.copytree(src, dst_base / dst_rel, symlinks=True, dirs_exist_ok=True)
+
+    def _stage_autorun_files(self, extra_files_dir: Path):
+        autorun_cfg = self.manifest.autorun
+        session_data_subdir = self.session.get_data_root_path().relative_to(
+            self.session.session_root_path
+        )
+        session_rc_val = Path("/") / self._session_dist_path() / session_data_subdir
+        reboot_rc_val = "YES" if autorun_cfg.reboot else "NO"
+        rc_conf_file = extra_files_dir / "etc" / "rc.conf.d" / "benchplot"
+        rc_conf_file.parent.mkdir(parents=True, exist_ok=True)
+        rc_conf_file.write_text(
+            'benchplot_enable="YES"\n'
+            f'benchplot_session="{session_rc_val}"\n'
+            f'benchplot_user="{autorun_cfg.user}"\n'
+            f'benchplot_reboot="{reboot_rc_val}"\n'
+            f'benchplot_settle_delay="{autorun_cfg.settle_delay}"\n'
+        )
+        rc_conf_file.chmod(0o644)
+
+        data_root = self.session.get_data_root_path()
+
+        def _rc_install(rc_dst: Path, rc_src: Path):
+            rc_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(data_root / rc_src, rc_dst)
+            rc_dst.chmod(0o755)
+
+        match autorun_cfg.mode:
+            case AutorunMode.RC_LOCAL:
+                _rc_install(extra_files_dir / "etc" / "rc.local", "rc.local")
+            case AutorunMode.RC_D:
+                etc = extra_files_dir / "usr" / "local" / "etc"
+                _rc_install(etc / "rc.d" / "benchplot", "rc-autorun.sh")
 
     def _assemble_dist_artefact(
         self,
@@ -1076,7 +1030,7 @@ class SessionDeployment:
             self.builder.build()
             self.session.write_config()
         if not skip_dist:
-            self.assembler.assemble(dist_targets)
+            self.assembler.build_dist(dist_targets)
             self.session.write_config()
         return manifest
 

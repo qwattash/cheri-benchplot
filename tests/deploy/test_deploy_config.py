@@ -7,7 +7,6 @@ import pytest
 from marshmallow import ValidationError
 
 from pycheribenchplot.core.config import (
-    AssembledDistTargetConfig,
     AutorunCommonConfig,
     AutorunMode,
     BenchplotUserConfig,
@@ -20,6 +19,7 @@ from pycheribenchplot.core.config import (
     DistHandler,
     DistStrategyConfig,
     DistTargetConfig,
+    DistTargetRecord,
     FetchTargetConfig,
     PipelineConfig,
     PlatformArch,
@@ -288,13 +288,11 @@ def test_parse_full_deploy_config(full_deploy_dict: dict):
 
     # Plain DeployConfig shape also loads cleanly into DeployManifest with defaults
     manifest_plain = DeployManifest.schema().load(raw)
-    assert isinstance(
-        manifest_plain.dist["aarch64-multikernel"], AssembledDistTargetConfig
-    )
+    assert isinstance(manifest_plain.dist["aarch64-multikernel"], DistTargetRecord)
     assert manifest_plain.dist["aarch64-multikernel"].output_path is None
     assert manifest_plain.dist["aarch64-multikernel"].config_hash is None
 
-    # Populated DeployManifest with AssembledDistTargetConfig fields
+    # Populated DeployManifest with DistTargetRecord fields
     manifest_raw = {
         **raw,
         "dist": {
@@ -311,6 +309,75 @@ def test_parse_full_deploy_config(full_deploy_dict: dict):
         "dist/aarch64-multikernel.img"
     )
     assert manifest.dist["aarch64-multikernel"].config_hash == "b" * 64
+
+
+@pytest.mark.parametrize(
+    "mode, expected_default",
+    [
+        ("manual", False),
+        ("rc.local", True),
+        ("rc.d", True),
+    ],
+)
+def test_deploy_dist_enable_autorun_default_resolution(
+    mode: str, expected_default: bool
+):
+    """
+    DeployConfig resolves enable_autorun=None defaults from deploy.autorun.mode
+    at load time: enabled for any automatic mode, disabled for manual mode.
+    Explicitly configured values are preserved.
+    """
+    cfg = DeployConfig.schema().load(
+        {
+            "autorun": {"mode": mode},
+            "dist": {
+                "unset": {
+                    "strategy": {
+                        "handler": "cheribuild",
+                        "target": "disk-image-aarch64",
+                    }
+                },
+                "explicit-off": {
+                    "strategy": {
+                        "handler": "cheribuild",
+                        "target": "disk-image-aarch64",
+                    },
+                    "enable_autorun": False,
+                },
+                "explicit-on": {
+                    "strategy": {
+                        "handler": "cheribuild",
+                        "target": "disk-image-aarch64",
+                    },
+                    "enable_autorun": True,
+                },
+            },
+        }
+    )
+    assert cfg.dist["unset"].enable_autorun is expected_default
+    assert cfg.dist["explicit-off"].enable_autorun is False
+    assert cfg.dist["explicit-on"].enable_autorun is True
+
+
+def test_deploy_manifest_rejects_unresolved_enable_autorun():
+    """
+    DistTargetRecord entries in a manifest must carry a resolved
+    enable_autorun value; loading None is rejected.
+    """
+    with pytest.raises(ValidationError, match="Invalid default for enable_autorun"):
+        DeployManifest.schema().load(
+            {
+                "dist": {
+                    "img": {
+                        "strategy": {
+                            "handler": "cheribuild",
+                            "target": "disk-image-aarch64",
+                        },
+                        "enable_autorun": None,
+                    }
+                }
+            }
+        )
 
 
 @pytest.mark.parametrize("schema_cls", [DeployConfig, DeployManifest])
@@ -623,9 +690,7 @@ def test_session_run_config_with_deploy_roundtrip_and_session_generate(
     run_cfg = SessionRunConfig.generate(benchplot_user_config, pipeline)
 
     assert isinstance(run_cfg.deploy, DeployManifest)
-    assert isinstance(
-        run_cfg.deploy.dist["aarch64-multikernel"], AssembledDistTargetConfig
-    )
+    assert isinstance(run_cfg.deploy.dist["aarch64-multikernel"], DistTargetRecord)
     assert run_cfg.deploy.dist["aarch64-multikernel"].output_path is None
     assert run_cfg.deploy.dist["aarch64-multikernel"].config_hash is None
     assert len(run_cfg.configurations) == 2

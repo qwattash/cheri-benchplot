@@ -221,3 +221,20 @@ def helper_hook_output_location(task: Task, **kwargs):
         output = getattr(task, attr_name)
         assert isinstance(output, Target)
         output.iter_paths = lambda: [Path(mock_value)]
+
+
+def create_mock_session_scripts(session: Session, targets: list[str]):
+    """
+    Mock the result of a session generate() without actually running it.
+    """
+    session_data_dir = session.get_data_root_path()
+    (session_data_dir / "rc.local").touch(mode=0o755)
+    (session_data_dir / "auto-run.sh").touch(mode=0o755)
+    (session_data_dir / "rc-autorun.sh").touch(mode=0o755)
+    for tgt in targets:
+        (session_data_dir / f"run-target-{tgt}.sh").touch(mode=0o755)
+
+    for bench in session.all_benchmarks():
+        run_script = bench.get_run_script_path()
+        run_script.parent.mkdir(exist_ok=True, parents=True)
+        run_script.touch(mode=0o755)
