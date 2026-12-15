@@ -346,6 +346,7 @@ class Session:
         """
         session_run_path = self.session_root_path / self.session_manifest
         tmp_path = session_run_path.with_suffix(".tmp")
+        self.logger.debug("Update session manifest")
         try:
             tmp_path.write_text(self.config.emit_json() + "\n")
             tmp_path.replace(session_run_path)
@@ -847,11 +848,14 @@ class Session:
         """
         Apply a whole-session update from a complete pipeline configuration.
 
-        The update target session configuration is resolved exactly like a newly
-        created session.
+        The update target session configuration is resolved exactly like a new
+        session.
         Existing benchmark rows are matched to updated rows with keys sorted
         according to the new parameterization axes ordering. Matched rows carry
         their existing UUID, new rows keep fresh UUIDs, dropped rows are discarded.
+
+        When `force` is set, allow data loss operations, such as discarding
+        orphaned rows and truncating iteration counts.
 
         This is a two-stage operation, first the update is validated and then
         applied to the session filesystem.
@@ -859,7 +863,7 @@ class Session:
         validation failure.
 
         :param config: The complete update target pipeline configuration.
-        :param force: Allow discarding orphaned rows and truncating iteration counts.
+        :param force: Allow data loss during update.
         :raises ValueError: If the update cannot be applied to the session.
         """
         update_config = SessionRunConfig.generate(self.user_config, config)
@@ -904,17 +908,17 @@ class Session:
             raise ValueError("Parameter axes removed")
 
         # Reject duplicate keys before matching so no many-to-many mapping occurs.
-        for side, duplicates in (
-            ("existing", alignment.left_duplicates),
-            ("target", alignment.right_duplicates),
-        ):
-            if not duplicates.is_empty():
+        def _check_duplicates(side, dups):
+            if not dups.is_empty():
                 self.logger.error(
                     "parameterization keys must be unique; duplicate %s rows: %s",
                     side,
-                    _format_parameterization_rows(duplicates, update_axes),
+                    _format_parameterization_rows(dups, update_axes),
                 )
                 raise ValueError("Duplicate parameterization keys")
+
+        _check_duplicates("existing", alignment.left_duplicates)
+        _check_duplicates("target", alignment.right_duplicates)
 
         # Map existing benchmark instances to the new keys and collect the rows
         # the candidate no longer contains.
@@ -965,6 +969,7 @@ class Session:
         orphan_sources = deployer.resolve_orphan_sources(curr_deploy, new_deploy)
 
         # Validation done, mutate the session. No rollback from this point.
+        self.logger.info("Apply session update")
 
         self.config.deploy = new_deploy
         self.config.configurations = update_config.configurations
@@ -985,6 +990,7 @@ class Session:
                 deployer.cheribuild_config_path, new_deploy
             )
             for path in orphan_sources:
+                self.logger.info("Remove orphan source: %s", path)
                 if path.is_dir() and not path.is_symlink():
                     shutil.rmtree(path)
                 else:
@@ -993,6 +999,7 @@ class Session:
         # Remove the data of the discarded benchmarks
         data_root = self.get_data_root_path()
         for conf in orphaned:
+            self.logger.info("Remove orphan data %s: %s", conf.name, conf.uuid)
             bench_dir = data_root / f"{conf.name}-{conf.uuid}"
             if bench_dir.exists():
                 shutil.rmtree(bench_dir)
@@ -1000,16 +1007,21 @@ class Session:
         # Create the layout for the new parameterizations and synchronize the
         # iteration directories.
         for conf in new_configurations:
+            self.logger.info("Initialize new instance %s: %s", conf.name, conf.uuid)
             bench_dir = data_root / f"{conf.name}-{conf.uuid}"
             bench_dir.mkdir(parents=True, exist_ok=True)
             for iteration in range(conf.iterations):
                 (bench_dir / str(iteration)).mkdir(exist_ok=True)
         for curr_conf, new_conf in matched:
+            self.logger.info("Update instance %s: %s", conf.name, conf.uuid)
             bench_dir = data_root / f"{new_conf.name}-{new_conf.uuid}"
             bench_dir.mkdir(parents=True, exist_ok=True)
             for iteration in range(curr_conf.iterations, new_conf.iterations):
                 (bench_dir / str(iteration)).mkdir(exist_ok=True)
             for iteration in range(new_conf.iterations, curr_conf.iterations):
+                self.logger.info(
+                    "Drop iteration %d for %s: %s", conf.name, conf.uuid, iteration
+                )
                 iter_dir = bench_dir / str(iteration)
                 if iter_dir.exists():
                     shutil.rmtree(iter_dir)
@@ -1018,6 +1030,7 @@ class Session:
             self.config
         )
         self.write_config()
+        self.logger.info("Done")
 
     def get_metadata_root_path(self) -> Path:
         """
@@ -1120,6 +1133,8 @@ class Session:
             data_root / "rc.local",
         ]
         top_level_scripts.extend(data_root.glob("run-target-*.sh"))
+        self.logger.info("Cleaning generated scripts")
+
         for script in top_level_scripts:
             script.unlink(missing_ok=True)
 
