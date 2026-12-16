@@ -115,6 +115,12 @@ do
 done
 
 tar -xpf "$ARCHIVE" --exclude='./etc*' -C "$MNT"
+# Merge /etc/rc.conf.d files but leave the main rc.conf alone
+# The main rc.conf on the Morello box carries network configuration.
+# Obviously ZFS must be enabled if we are using bectl so keep those
+# configuration bits as well.
+tar -xpf "$ARCHIVE" --include='./etc/rc.conf.d*' -C "$MNT"
+tar -xpf "$ARCHIVE" --include='./etc/rc.d*' -C "$MNT"
 
 printf 'Unmounting...\n'
 bectl umount "$BE_NAME"
